@@ -1,14 +1,9 @@
 #include "system.h"
-#include "cast.h"
-#include "generate.h"
-#include "profile.h"
-#include "symbol_database.h"
 #include "utility.h"
 
 #include <algorithm>
 #include <cassert>
 #include <filesystem>
-#include <iostream>
 #include <regex>
 
 constexpr bool is_number(char c) {
@@ -63,89 +58,72 @@ constexpr std::strong_ordering number_string_compare(std::string_view lhs, std::
 	}
 }
 
-struct Reverse_Lines : Iterable {
-	std::string_view lines;
-	char separator = '\n';
-
-	std::optional<std::string_view> get_next() {
-		const auto pos = lines.rfind(separator);
-		if (pos == lines.npos) {
-			if (not lines.empty()) {
-				auto result = std::move(lines);
-				lines = {};
-				return result;
-			}
-			return std::nullopt;
+std::optional<std::string_view> Reverse_Lines::get_next() {
+	const auto pos = lines.rfind(separator);
+	if (pos == lines.npos) {
+		if (not lines.empty()) {
+			auto result = std::move(lines);
+			lines = {};
+			return result;
 		}
-		std::string_view line = lines.substr(pos);
-		lines.remove_suffix(line.size());
-		line.remove_prefix(1);
-		return line;
+		return std::nullopt;
 	}
-};
+	std::string_view line = lines.substr(pos);
+	lines.remove_suffix(line.size());
+	line.remove_prefix(1);
+	return line;
+}
 
-struct Recently_Installed_Dpkg_Package {
-	std::string_view package_name;
-	std::string_view timestamp;
-};
+const std::regex dpkg_entry{R"((\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) status installed ([^:]+):.*)"};
 
-struct Recently_Installed_Dpkg_Packages : Iterable {
-	Recently_Installed_Dpkg_Packages() {
-		for (const auto &dir : std::filesystem::directory_iterator{"/var/log/"}) {
-			if (not std::string_view{dir.path().filename().c_str()}.starts_with("dpkg.")) {
-				continue;
-			}
-			if (dir.is_directory()) {
-				continue;
-			}
-			dpkg_logs.push_back(dir);
+Recently_Installed_Dpkg_Packages::Recently_Installed_Dpkg_Packages() {
+	for (const auto &dir : std::filesystem::directory_iterator{"/var/log/"}) {
+		if (not std::string_view{dir.path().filename().c_str()}.starts_with("dpkg.")) {
+			continue;
 		}
-		std::ranges::sort(dpkg_logs, [](const std::filesystem::path &lhs, const std::filesystem::path &rhs) {
-			//throwing away the strong ordering makes me cry
-			return number_string_compare(std::string_view{lhs.c_str()}, std::string_view{rhs.c_str()}) == std::strong_ordering::greater;
-		});
-
-		const auto &dpkg_log = dpkg_logs.back();
-		packages = get_output_from_command(std::string_view{dpkg_log.c_str()}.ends_with(".gz") ? "zgrep" : "grep", {" status installed ", dpkg_log});
-		package_input_stream = Reverse_Lines{.lines = packages};
+		if (dir.is_directory()) {
+			continue;
+		}
+		dpkg_logs.push_back(dir);
 	}
+	std::ranges::sort(dpkg_logs, [](const std::filesystem::path &lhs, const std::filesystem::path &rhs) {
+		//throwing away the strong ordering makes me cry
+		return number_string_compare(std::string_view{lhs.c_str()}, std::string_view{rhs.c_str()}) == std::strong_ordering::greater;
+	});
 
-	void assign_next(std::optional<Recently_Installed_Dpkg_Package> &next) {
-		if (auto log_entry = package_input_stream.get_next(); log_entry.has_value()) {
-			auto &line = *log_entry;
-			if (line.empty()) {
-				return assign_next(next);
-			}
-			std::match_results<std::string_view::const_iterator> match;
-			if (std::regex_match(std::begin(line), std::end(line), match, dpkg_entry)) {
-				next = Recently_Installed_Dpkg_Package{
-					.package_name = {match[2].first, match[2].second},
-					.timestamp = {match[1].first, match[1].second},
-				};
-				return;
-			} else {
-				throw std::runtime_error{std::format("Failed parsing dpkg log in {} with line {}", dpkg_logs.back(), line)};
-			}
-		} else {
-			dpkg_logs.pop_back();
-			if (dpkg_logs.empty()) {
-				next = std::nullopt;
-				return;
-			}
-			packages = get_output_from_command(std::string_view{dpkg_logs.back().c_str()}.ends_with(".gz") ? "zgrep" : "grep",
-											   {" status installed ", dpkg_logs.back()});
-			package_input_stream = Reverse_Lines{{}, packages};
+	const auto &dpkg_log = dpkg_logs.back();
+	packages = get_output_from_command(std::string_view{dpkg_log.c_str()}.ends_with(".gz") ? "zgrep" : "grep", {" status installed ", dpkg_log});
+	package_input_stream = Reverse_Lines{.lines = packages};
+}
+
+void Recently_Installed_Dpkg_Packages::assign_next(std::optional<Recently_Installed_Dpkg_Package> &next) {
+	if (auto log_entry = package_input_stream.get_next(); log_entry.has_value()) {
+		auto &line = *log_entry;
+		if (line.empty()) {
 			return assign_next(next);
 		}
+		std::match_results<std::string_view::const_iterator> match;
+		if (std::regex_match(std::begin(line), std::end(line), match, dpkg_entry)) {
+			next = Recently_Installed_Dpkg_Package{
+				.package_name = {match[2].first, match[2].second},
+				.timestamp = {match[1].first, match[1].second},
+			};
+			return;
+		} else {
+			throw std::runtime_error{std::format("Failed parsing dpkg log in {} with line {}", dpkg_logs.back(), line)};
+		}
+	} else {
+		dpkg_logs.pop_back();
+		if (dpkg_logs.empty()) {
+			next = std::nullopt;
+			return;
+		}
+		packages =
+			get_output_from_command(std::string_view{dpkg_logs.back().c_str()}.ends_with(".gz") ? "zgrep" : "grep", {" status installed ", dpkg_logs.back()});
+		package_input_stream = Reverse_Lines{{}, packages};
+		return assign_next(next);
 	}
-
-	std::vector<std::filesystem::path> dpkg_logs;
-	std::string packages;
-	Reverse_Lines package_input_stream;
-	static const std::regex dpkg_entry;
-};
-
-const std::regex Recently_Installed_Dpkg_Packages::dpkg_entry{R"((\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) status installed ([^:]+):.*)"};
+}
 
 Dpkg_Packages::Dpkg_Packages()
 	: packages{get_output_from_command("dpkg", {"-l"})}
@@ -170,7 +148,9 @@ const std::string &get_install_status() {
 		std::string retval;
 		auto dpkg_version = get_output_from_command("dpkg --robot --version", {});
 		if (not dpkg_version.empty() and dpkg_version.front() == '1') {
-			retval = get_output_from_command("ls -l /var/log/dpkg* | md5sum", {});
+			if (auto latest_pack = Recently_Installed_Dpkg_Packages{}.get_next()) {
+				retval = latest_pack->timestamp;
+			}
 		}
 		return retval + "/" __DATE__ "/" __TIME__;
 	}();

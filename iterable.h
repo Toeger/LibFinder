@@ -44,7 +44,7 @@ namespace detail::iterable {
 	using Optional_value_type = decltype(helper::optional_value_type(std::declval<VT>()));
 } // namespace detail::iterable
 
-struct Iterable {
+struct [[nodiscard]] Iterable {
 	template <detail::iterable::Iterable_compatible State>
 	struct Iterable_Iterator {
 		using difference_type = int;
@@ -118,9 +118,10 @@ struct Iterable {
 		next = self.get_next();
 	}
 
-	template <detail::iterable::has_direct_assign_next Generator>
-	auto get_next(this Generator &&self) {
-		std::optional<detail::iterable::Product<Generator, &std::remove_reference_t<Generator>::assign_next>> next;
+	template <detail::iterable::has_direct_assign_next Generator,
+			  class Opt = std::optional<detail::iterable::Product<Generator, &std::remove_reference_t<Generator>::assign_next>>>
+	Opt get_next(this Generator &&self) {
+		Opt next;
 		self.assign_next(next);
 		return next;
 	}
