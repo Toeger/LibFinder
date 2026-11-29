@@ -39,6 +39,6 @@ struct CTS {
 			n /= 10;
 		}
 		std::reverse(std::begin(result), std::end(result));
-		return {.s = result};
+		return {.s = s + result};
 	}
 };

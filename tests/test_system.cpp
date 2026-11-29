@@ -1,12 +1,11 @@
+#include "command.h"
 #include "system.h"
-#include "utility.h"
 
 #include <catch2/catch_all.hpp>
 #include <iostream>
 
 TEST_CASE("Get dpkg packages", "system") {
-	for (auto &package_sv : Dpkg_Packages{} | iterable | limit(3) | [](std::string_view sv) { return std::string{sv}; }) {
-		std::string package{package_sv};
+	for (auto &&package : Limit{.limit = 3, .elements = Dpkg_Packages{}} | [](std::string_view sv) { return std::string{sv}; }) {
 		const auto &status = get_output_from_command("dpkg", {"--status", "--robot", package});
 		if (auto pos = package.find(':'); pos != package.npos) {
 			package.resize(pos);

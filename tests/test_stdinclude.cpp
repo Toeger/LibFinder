@@ -1,8 +1,8 @@
 #include "color.h"
+#include "command.h"
 #include "libclang.h"
 #include "libparser.h"
 #include "symbol_database.h"
-#include "utility.h"
 
 #include <catch2/catch_all.hpp>
 

@@ -1,5 +1,5 @@
 #include "system.h"
-#include "utility.h"
+#include "command.h"
 
 #include <algorithm>
 #include <cassert>
@@ -76,7 +76,7 @@ std::optional<std::string_view> Reverse_Lines::get_next() {
 
 const std::regex dpkg_entry{R"((\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) status installed ([^:]+):.*)"};
 
-Recently_Installed_Dpkg_Packages::Recently_Installed_Dpkg_Packages() {
+Recently_Changed_Dpkg_Packages::Recently_Changed_Dpkg_Packages() {
 	for (const auto &dir : std::filesystem::directory_iterator{"/var/log/"}) {
 		if (not std::string_view{dir.path().filename().c_str()}.starts_with("dpkg.")) {
 			continue;
@@ -93,10 +93,10 @@ Recently_Installed_Dpkg_Packages::Recently_Installed_Dpkg_Packages() {
 
 	const auto &dpkg_log = dpkg_logs.back();
 	packages = get_output_from_command(std::string_view{dpkg_log.c_str()}.ends_with(".gz") ? "zgrep" : "grep", {" status installed ", dpkg_log});
-	package_input_stream = Reverse_Lines{.lines = packages};
+	package_input_stream | packages;
 }
 
-void Recently_Installed_Dpkg_Packages::assign_next(std::optional<Recently_Installed_Dpkg_Package> &next) {
+void Recently_Changed_Dpkg_Packages::assign_next(std::optional<Recently_Changed_Dpkg_Package> &next) {
 	if (auto log_entry = package_input_stream.get_next(); log_entry.has_value()) {
 		auto &line = *log_entry;
 		if (line.empty()) {
@@ -104,7 +104,7 @@ void Recently_Installed_Dpkg_Packages::assign_next(std::optional<Recently_Instal
 		}
 		std::match_results<std::string_view::const_iterator> match;
 		if (std::regex_match(std::begin(line), std::end(line), match, dpkg_entry)) {
-			next = Recently_Installed_Dpkg_Package{
+			next = Recently_Changed_Dpkg_Package{
 				.package_name = {match[2].first, match[2].second},
 				.timestamp = {match[1].first, match[1].second},
 			};
@@ -120,7 +120,7 @@ void Recently_Installed_Dpkg_Packages::assign_next(std::optional<Recently_Instal
 		}
 		packages =
 			get_output_from_command(std::string_view{dpkg_logs.back().c_str()}.ends_with(".gz") ? "zgrep" : "grep", {" status installed ", dpkg_logs.back()});
-		package_input_stream = Reverse_Lines{{}, packages};
+		package_input_stream | packages;
 		return assign_next(next);
 	}
 }
@@ -143,16 +143,63 @@ void Dpkg_Packages::assign_next(std::optional<std::string_view> &next) {
 	next = res.substr(0, res.find(' '));
 }
 
-const std::string &get_install_status() {
-	static const std::string status = [] {
-		std::string retval;
-		auto dpkg_version = get_output_from_command("dpkg --robot --version", {});
-		if (not dpkg_version.empty() and dpkg_version.front() == '1') {
-			if (auto latest_pack = Recently_Installed_Dpkg_Packages{}.get_next()) {
-				retval = latest_pack->timestamp;
-			}
+Sources_state get_install_status() {
+	Sources_state retval;
+	auto dpkg_version = get_output_from_command("dpkg --robot --version", {});
+	if (not dpkg_version.empty() and dpkg_version.front() == '1') {
+		if (auto latest_pack = Recently_Changed_Dpkg_Packages{}.get_next()) {
+			retval.sources[Source::dpkg] = latest_pack->timestamp;
 		}
-		return retval + "/" __DATE__ "/" __TIME__;
-	}();
-	return status;
+	}
+	return retval;
+}
+
+const std::string &Sources_state::of(Source source) const {
+	static std::string empty;
+	if (const auto status = sources.find(source); status != std::end(sources)) {
+		return status->second;
+	}
+	return empty;
+}
+
+static constexpr std::array source_strings = {"dpkg"};
+
+static Source source_from_string(std::string_view str) {
+	for (std::size_t i = 0; i < std::size(source_strings); i++) {
+		if (source_strings[i] == str) {
+			return static_cast<Source>(i);
+		}
+	}
+	assert(false);
+	throw std::runtime_error{"Invalid source string"};
+}
+
+std::string Sources_state::to_string() const {
+	std::string retval;
+	for (auto &[source, state] : sources) {
+		assert(not state.contains('\n'));
+		assert(not state.contains('\0'));
+		retval += source_strings[static_cast<std::size_t>(source)];
+		retval += ':';
+		retval += state;
+		retval += '\n';
+	}
+	return retval;
+}
+
+static std::string_view extract(std::string_view &str, char separator) {
+	std::string_view result{str};
+	const auto end_pos = result.find(separator);
+	assert(end_pos != result.npos);
+	result.remove_suffix(result.size() - end_pos);
+	str.remove_prefix(end_pos + 1);
+	return result;
+}
+
+Sources_state Sources_state::from_string(std::string_view str) {
+	Sources_state retval;
+	while (str.size()) {
+		retval.sources.insert(std::pair{source_from_string(extract(str, ':')), extract(str, '\n')});
+	}
+	return retval;
 }

@@ -1,11 +1,12 @@
 #include "generate.h"
 #include "cast.h"
+#include "command.h"
 #include "format.h"
 #include "iterable.h"
 #include "libparser.h"
 #include "profile.h"
 #include "symbol_database.h"
-#include "utility.h"
+#include "system.h"
 
 #include <algorithm>
 #include <atomic>
@@ -15,6 +16,7 @@
 #include <future>
 #include <iostream>
 #include <print>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -157,4 +159,32 @@ void update(std::vector<std::filesystem::path> file_paths, unsigned int jobs) {
 			  << bytes(stats.symbols_index_size) << "\n";
 	std::cout << "Wrote " << number(handled_libs) << " libraries into " << bytes(stats.libs_db_size) << " of database with an index of "
 			  << bytes(stats.libs_index_size) << "\n";
+}
+
+void update_dpkg() {
+	const auto current_install_status = get_install_status();
+	const std::string &current_dpkg_install_status = current_install_status.of(Source::dpkg);
+	if (current_dpkg_install_status.empty()) {
+		//return update(Dpkg_Packages{} | libraries_of_package);
+		//return update(Libraries_Of_Packages{.dpkg_packages = Dpkg_Packages{}});
+		return;
+	}
+	Symbol_database::Reader reader;
+	const auto &old_dpkg_install_status = reader.get_sources_state().of(Source::dpkg);
+	if (current_dpkg_install_status == old_dpkg_install_status) {
+		return;
+	}
+
+	std::set<std::string> libs;
+	for (auto &&[package, timestamp] : Recently_Changed_Dpkg_Packages{}) {
+		if (timestamp < old_dpkg_install_status) {
+			break;
+		}
+		libs.insert(std::string{package});
+	}
+
+	//Symbol_database::Writer writer;
+
+	//for (auto &[symbol, lib] : reader.symbol_libs("")) {
+	//}
 }

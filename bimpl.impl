@@ -137,13 +137,13 @@ PIMPL &PIMPL::operator=(Impl &&impl)
 TEMPLATE
 PIMPL::~Bimpl() {
 	static_assert(pimpl_info.size >= sizeof(Impl),
-				  CTS{} + "Insufficient buffer size " + pimpl_info.size + " for type " + type_name<Impl>() + " of size " + sizeof(Impl));
+				  CTS{} + "Insufficient buffer size " + pimpl_info.size + " for type " + type_name<Impl> + " of size " + sizeof(Impl));
 	static_assert(pimpl_info.alignment >= alignof(Impl),
-				  CTS{} + "Insufficient alignment " + pimpl_info.alignment + " for type " + type_name<Impl>() + " of alignment " + alignof(Impl));
+				  CTS{} + "Insufficient alignment " + pimpl_info.alignment + " for type " + type_name<Impl> + " of alignment " + alignof(Impl));
 	static_assert(not pimpl_info.wasteless or pimpl_info.size == sizeof(Impl),
-				  CTS{} + "Wasteful buffer size " + pimpl_info.size + " for type " + type_name<Impl>() + " of size " + sizeof(Impl));
+				  CTS{} + "Wasteful buffer size " + pimpl_info.size + " for type " + type_name<Impl> + " of size " + sizeof(Impl));
 	static_assert(not pimpl_info.wasteless or pimpl_info.alignment == alignof(Impl),
-				  CTS{} + "Wasteful alignment " + pimpl_info.alignment + " for type " + type_name<Impl>() + " of alignment " + alignof(Impl));
+				  CTS{} + "Wasteful alignment " + pimpl_info.alignment + " for type " + type_name<Impl> + " of alignment " + alignof(Impl));
 	constexpr bool is_nothrow_copy_constructible = std::is_nothrow_constructible_v<Impl, const Impl &>;
 	constexpr bool should_be_nothrow_copy_constructible = pimpl_info.nothrow_copyable;
 	constexpr bool wastes_nothrow_copy_constructible = is_nothrow_copy_constructible and not should_be_nothrow_copy_constructible;
@@ -159,7 +159,7 @@ PIMPL::~Bimpl() {
 	constexpr bool wastes_nothrow_move_assignable = is_nothrow_move_assignable and not should_be_nothrow_move_assignable;
 	constexpr bool wastes_nothrow_assignable = wastes_nothrow_copy_assignable or wastes_nothrow_move_assignable;
 	constexpr bool wasteful = wastes_nothrow_constructible or wastes_nothrow_assignable;
-	static_assert(not(pimpl_info.wasteless and wasteful), CTS{} + type_name<Impl>() + " could be nothrow but is not");
+	static_assert(not(pimpl_info.wasteless and wasteful), CTS{} + type_name<Impl> + " could be nothrow but is not");
 	(+*this).~Impl();
 }
 

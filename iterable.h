@@ -1,5 +1,9 @@
 #pragma once
 
+#include "compile_time_string.h"
+#include "type_name.h"
+#include "utility.h"
+
 #include <cassert>
 #include <optional>
 
@@ -38,14 +42,18 @@ namespace detail::iterable {
 	};
 
 	template <class Class>
-	concept Iterable_compatible = has_direct_assign_next<Class> or has_direct_get_next<Class>;
+	concept Iterable_Compatible = has_direct_assign_next<Class> or has_direct_get_next<Class>;
 
 	template <class VT>
 	using Optional_value_type = decltype(helper::optional_value_type(std::declval<VT>()));
+
+	template <class T>
+	using Val_Ref =
+		std::conditional_t<std::is_empty_v<T>, std::remove_reference_t<T>, std::conditional_t<std::is_rvalue_reference_v<T>, std::remove_reference_t<T>, T>>;
 } // namespace detail::iterable
 
 struct [[nodiscard]] Iterable {
-	template <detail::iterable::Iterable_compatible State>
+	template <detail::iterable::Iterable_Compatible State>
 	struct Iterable_Iterator {
 		using difference_type = int;
 		using real_value_type = detail::iterable::Optional_value_type<decltype(static_cast<State *>(nullptr)->get_next())>;
@@ -70,9 +78,9 @@ struct [[nodiscard]] Iterable {
 			return result;
 		}
 
-		value_type &operator*() const {
+		real_value_type &&operator*() const {
 			assert(product.has_value());
-			return *product;
+			return static_cast<real_value_type &&>(*product);
 		}
 
 		friend bool operator==(const Iterable_Iterator &it, std::default_sentinel_t) {
@@ -97,7 +105,7 @@ struct [[nodiscard]] Iterable {
 		State *state;
 	};
 
-	template <detail::iterable::Iterable_compatible Generator>
+	template <detail::iterable::Iterable_Compatible Generator>
 	auto begin(this Generator &&self) {
 		return Iterable_Iterator<std::remove_reference_t<Generator>>{self};
 	}
@@ -107,7 +115,7 @@ struct [[nodiscard]] Iterable {
 	}
 
 	template <class Container>
-	operator Container(this detail::iterable::Iterable_compatible auto &&self)
+	operator Container(this detail::iterable::Iterable_Compatible auto &&self)
 		requires(std::constructible_from<Container, std::from_range_t, decltype(self)>)
 	{
 		return {std::from_range, self};
@@ -142,49 +150,27 @@ struct Transformed : Iterable {
 
 template <std::derived_from<Iterable> Source, class Function>
 auto operator|(Source &&source, Function &&f)
-	requires(not std::is_same_v<std::remove_cvref_t<Source>, Iterable> and std::is_invocable_v<decltype(f), decltype(*source.get_next())> and
-			 not std::is_void_v<std::invoke_result_t<decltype(f), decltype(*source.get_next())>>)
+	requires(not std::is_same_v<std::remove_cvref_t<Source>, Iterable> and
+			 std::is_invocable_v<decltype(f), detail::iterable::Optional_value_type<decltype(source.get_next())> &&> and
+			 not std::is_void_v<std::invoke_result_t<decltype(f), detail::iterable::Optional_value_type<decltype(source.get_next())> &&>> and
+			 not std::derived_from<std::invoke_result_t<decltype(f), detail::iterable::Optional_value_type<decltype(source.get_next())> &&>, Iterable>)
 {
 	return Transformed{.transformer = &f, .source = &source};
 }
 
-struct Limit {
-	std::size_t limit;
-};
-
-static inline Limit limit(std::size_t limit) {
-	return {.limit = limit};
-}
-
-template <class Source>
-struct Limited : Iterable {
-	Limited(Source &source_, std::size_t limit_)
-		: source{&source_}
-		, limit{limit_} {}
-	void assign_next(decltype(std::declval<Source>().get_next()) &result) {
-		if (limit == 0) {
-			result = std::nullopt;
-			return;
+template <detail::iterable::Iterable_Compatible Source>
+struct Limit : Iterable {
+	void assign_next(decltype(std::declval<Source>().get_next()) &next) {
+		if (limit) {
+			limit--;
+			elements.assign_next(next);
+		} else {
+			next = std::nullopt;
 		}
-		limit--;
-		source->assign_next(result);
 	}
-	Source *source;
 	std::size_t limit;
+	Source elements;
 };
-
-template <class Source>
-Limited(Source &&, std::size_t) -> Limited<std::remove_reference_t<Source>>;
-
-template <std::derived_from<Iterable> Source>
-auto operator|(Source &&source, Limit limit)
-	requires(not std::is_same_v<std::remove_cvref_t<Source>, Iterable>)
-{
-	return Limited{source, limit.limit};
-}
-
-struct {
-} static inline iterable;
 
 template <class Container>
 concept is_iterable = requires(Container &container) {
@@ -194,13 +180,9 @@ concept is_iterable = requires(Container &container) {
 };
 
 template <is_iterable Source>
-struct Make_iterable : Iterable {
-	Make_iterable(Source &source_)
-		: source{&source_}
-		, iterator{source_.begin()} {}
-
+struct Make_Iterable : Iterable {
 	void assign_next(std::optional<decltype(*std::declval<Source &>().begin())> &result) {
-		if (iterator == source->end()) {
+		if (iterator == source.end()) {
 			result = std::nullopt;
 			return;
 		}
@@ -208,22 +190,90 @@ struct Make_iterable : Iterable {
 		++iterator;
 	}
 
-	Source *source;
-	decltype(std::declval<Source &>().begin()) iterator;
+	Source source;
+	decltype(source.begin()) iterator = source.begin();
 };
 
-[[maybe_unused]] auto operator|(is_iterable auto &&source, decltype(iterable)) {
-	return Make_iterable{source};
+template <is_iterable Source>
+Make_Iterable(Source &&) -> Make_Iterable<detail::iterable::Val_Ref<Source>>;
+
+template <is_iterable Source>
+Make_Iterable(Iterable, Source &&) -> Make_Iterable<detail::iterable::Val_Ref<Source>>;
+
+auto make_iterable(is_iterable auto &&source) {
+	return Make_Iterable{.source = FWD(source)};
 }
 
 template <std::derived_from<Iterable> Source, class Function>
 void operator|(Source &&source, Function &&f)
-	requires(not std::is_same_v<std::remove_cvref_t<Source>, Iterable> and std::is_invocable_v<decltype(f), decltype(*source.get_next())> and
-			 std::is_void_v<std::invoke_result_t<decltype(f), decltype(*source.get_next())>>)
+	requires(not std::is_same_v<std::remove_cvref_t<Source>, Iterable> and
+			 std::is_invocable_v<decltype(f), detail::iterable::Optional_value_type<decltype(source.get_next())> &&> and
+			 std::is_void_v<std::invoke_result_t<decltype(f), detail::iterable::Optional_value_type<decltype(source.get_next())> &&>>)
 {
-	for (auto &v : source) {
-		f(v);
+	for (auto &&v : source) {
+		f(FWD(v));
 	}
 }
 
-//TODO: Add fold, skip, filter, unique, with_index, first, second
+template <is_iterable Source, class Function>
+struct Flattener : Iterable {
+	Flattener(Source &source_, Function &&function_)
+		requires(is_iterable<decltype(function_(*source_.get_next()))>)
+		: source{&source_}
+		, function{FWD(function_)} {
+		if (auto next = source->get_next(); next.has_value()) {
+			subrange = function(*next);
+		}
+	}
+
+	using Subrange_t = decltype(std::declval<Function &>()(*std::declval<Source &>().get_next()));
+	static_assert(std::is_default_constructible_v<Subrange_t>,
+				  CTS{} + "Iterable " + type_name<Subrange_t>() + " needs to be default-constructible to express an empty range");
+	using Result_t = detail::iterable::Optional_value_type<decltype(std::declval<Subrange_t &>().get_next())>;
+	void assign_next(std::optional<Result_t> &next) {
+		subrange.assign_next(next);
+		if (not next.has_value()) {
+			if (auto sub_next = source->get_next(); sub_next.has_value()) {
+				subrange = function(*sub_next);
+				assign_next(next);
+			}
+		}
+	}
+
+	Source *source;
+	std::decay_t<Function> function;
+	Subrange_t subrange;
+};
+
+template <std::derived_from<Iterable> Source, class Function>
+Flattener<std::remove_reference_t<Source>, std::remove_reference_t<Function>> operator|(Source &&source, Function &&f)
+	requires(not std::is_same_v<std::remove_cvref_t<Source>, Iterable> and
+			 std::is_invocable_v<decltype(f), detail::iterable::Optional_value_type<decltype(source.get_next())> &&> and
+			 std::derived_from<std::invoke_result_t<decltype(f), detail::iterable::Optional_value_type<decltype(source.get_next())> &&>, Iterable>)
+{
+	return {source, FWD(f)};
+}
+
+template <class Function, class Source>
+struct Transform : Iterable {
+	Function transformation;
+	Source source;
+
+	void assign_next(std::optional<detail::iterable::Val_Ref<decltype(transformation(*source.get_next()))>> &next) {
+		auto n = source.get_next();
+		if (not n.has_value()) {
+			next = std::nullopt;
+			return;
+		}
+		next = transformation(*n);
+	}
+};
+
+template <class Source, std::invocable<decltype(*std::declval<Source>().get_next())> Function>
+Transform(Function &&, Source &&) -> Transform<detail::iterable::Val_Ref<Function>, detail::iterable::Val_Ref<Source>>;
+
+template <class Source, class Return = void>
+Transform(Return (*)(decltype(*std::declval<Source>().get_next())), Source &&)
+	-> Transform<Return (*)(decltype(*std::declval<Source>().get_next())), detail::iterable::Val_Ref<Source>>;
+
+//TODO: Add fold, skip, filter, unique, with_index, first, second, zip, until

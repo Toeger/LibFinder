@@ -1,6 +1,6 @@
+#include "command.h"
 #include "libclang.h"
 #include "libparser.h"
-#include "utility.h"
 
 #include <catch2/catch_all.hpp>
 #include <ranges>

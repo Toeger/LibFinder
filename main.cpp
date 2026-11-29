@@ -102,10 +102,10 @@ int main(int argc, char *argv[]) try {
 		std::cout << "All symbols that have the prefix \"" << prefix << "\" and their libraries:\n";
 		Symbol_database::Reader reader{data_base_filepath};
 		std::map<std::string_view, std::vector<std::filesystem::path>> symbols_libs;
-		for (auto &[symbol, lib] : reader.symbol_libs(prefix)) {
+		for (auto &&[symbol, lib] : reader.symbol_libs(prefix)) {
 			symbols_libs[symbol].push_back(lib);
 		}
-		for (auto &[symbol, libs] : symbols_libs) {
+		for (auto &&[symbol, libs] : symbols_libs) {
 			std::cout << symbol << '\n';
 			std::sort(std::begin(libs), std::end(libs));
 			libs.erase(std::unique(std::begin(libs), std::end(libs)), std::end(libs));

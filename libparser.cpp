@@ -1,6 +1,6 @@
 #include "libparser.h"
 #include "color.h"
-#include "utility.h"
+#include "command.h"
 
 #include <algorithm>
 #include <cassert>

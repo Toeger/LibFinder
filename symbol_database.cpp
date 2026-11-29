@@ -1,9 +1,9 @@
 #include "symbol_database.h"
 #include "cast.h"
 #include "color.h"
+#include "command.h"
 #include "profile.h"
 #include "system.h"
-#include "utility.h"
 
 #include <algorithm>
 #include <cassert>
@@ -236,7 +236,7 @@ Symbol_database::Write_stats Symbol_database::Writer::write(const std::vector<st
 
 	writer << magic_number;
 
-	writer << get_install_status() << '\0';
+	writer << get_install_status().to_string() << '\0';
 
 	std::uint32_t symbol_count = Cast{mangled_symbol_db.size()};
 	writer << symbol_count;
@@ -298,7 +298,7 @@ Symbol_database::Writer::from_db_file(std::function_ref<bool(std::string_view sy
 	Reader reader{db_file};
 	Writer writer;
 	std::vector<std::filesystem::path> libraries{""};
-	for (auto &[symbol, lib] : reader.symbol_libs("")) {
+	for (auto &&[symbol, lib] : reader.symbol_libs("")) {
 		if (not filter(symbol, lib)) {
 			continue;
 		}
@@ -354,10 +354,7 @@ Symbol_database::Reader::Reader(std::filesystem::path path) {
 		throw std::runtime_error{std::format("{} is not a valid symbol database, magic number mismatch", path.c_str())};
 	}
 
-	std::string_view install_status{ext};
-	if ((outdated = install_status != get_install_status())) {
-		std::println(stderr, "{}: Outdated database, run {}", Color::warning("Warning"), Color::command("libfinder -u"));
-	}
+	status = Sources_state::from_string(ext);
 
 	symbol_count = ext;
 
@@ -374,7 +371,7 @@ Symbol_database::Reader::~Reader() {
 	}
 }
 
-#define SYMBOL_DATABASE_MEMBERS X(data), X(symbol_count), X(sizeof_Lib_Index), X(mangled_symbol_indexes), X(lib_indexes), X(outdated)
+#define SYMBOL_DATABASE_MEMBERS X(data), X(symbol_count), X(sizeof_Lib_Index), X(mangled_symbol_indexes), X(lib_indexes), X(status)
 
 Symbol_database::Reader::Reader(Reader &&other)
 	:
@@ -393,6 +390,10 @@ Symbol_database::Reader &Symbol_database::Reader::operator=(Symbol_database::Rea
 	(SYMBOL_DATABASE_MEMBERS);
 #undef X
 	return *this;
+}
+
+const Sources_state &Symbol_database::Reader::get_sources_state() {
+	return status;
 }
 
 Symbol_database::Reader::Libraries_Of_Symbol_Iterable Symbol_database::Reader::libs(std::string_view symbol) {
@@ -523,10 +524,6 @@ struct Symbol_database::Reader::Libraries_Of_Prefix_Impl {
 	Symbol_database::Reader::Libraries_Of_Symbol_Impl lib_state;
 	std::string_view symbol;
 };
-
-bool Symbol_database::Reader::is_outdated() const {
-	return outdated;
-}
 
 std::string_view Symbol_database::Reader::get_symbol(std::size_t index) const {
 	File_Offset offset = Extractor{mangled_symbol_indexes}[index * sizeof(File_Offset)];

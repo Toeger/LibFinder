@@ -2,6 +2,7 @@
 
 #include "bimpl.h"
 #include "iterable.h"
+#include "system.h"
 
 #include <filesystem>
 #include <functional>
@@ -48,7 +49,7 @@ namespace Symbol_database {
 		Libraries_Of_Symbol_Iterable libs(std::string_view symbol);
 		Symbols_Libraries_Of_Prefix_Iterable symbol_libs(std::string_view symbol_prefix);
 
-		bool is_outdated() const;
+		const Sources_state &get_sources_state();
 
 		private:
 		struct Symbol_Db_Iterator;
@@ -61,7 +62,7 @@ namespace Symbol_database {
 		std::uint8_t sizeof_Lib_Index;
 		std::basic_string_view<std::byte> mangled_symbol_indexes;
 		std::basic_string_view<std::byte> lib_indexes;
-		bool outdated;
+		Sources_state status;
 
 		struct Libraries_Of_Symbol_Impl;
 		friend Libraries_Of_Symbol_Impl;

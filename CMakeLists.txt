@@ -5,9 +5,12 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(SRC_LIST
 	asserts.cpp
+	bimpl.cpp
 	cast.cpp
 	color.cpp
+	command.cpp
 	compile_time_string.cpp
+	dpkg.cpp
 	format.cpp
 	generate.cpp
 	iterable.cpp
@@ -15,14 +18,13 @@ set(SRC_LIST
 	libparser.cpp
 	libtooling.cpp
 	main.cpp
-	bimpl.cpp
 	profile.cpp
 	raii.cpp
 	symbol_database.cpp
 	symbol_matcher.cpp
 	system.cpp
 	test.cpp
-	type_name.h
+	type_name.cpp
 	utility.cpp
 )
 list(TRANSFORM SRC_LIST REPLACE "\.cpp$" ".h" OUTPUT_VARIABLE HEADER_LIST)
