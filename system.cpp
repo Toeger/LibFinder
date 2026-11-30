@@ -147,7 +147,8 @@ Sources_state get_install_status() {
 	Sources_state retval;
 	auto dpkg_version = get_output_from_command("dpkg --robot --version", {});
 	if (not dpkg_version.empty() and dpkg_version.front() == '1') {
-		if (auto latest_pack = Recently_Changed_Dpkg_Packages{}.get_next()) {
+		auto packages = Recently_Changed_Dpkg_Packages{};
+		if (auto latest_pack = packages.get_next()) {
 			retval.sources[Source::dpkg] = latest_pack->timestamp;
 		}
 	}
