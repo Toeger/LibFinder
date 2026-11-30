@@ -51,6 +51,7 @@ int main(int argc, char *argv[]) try {
 	options.add_options()																										  //
 		("help,h", "print this")																								  //
 		("test,t", "test")																										  //
+		("rmdb", "Deletes libfinder's database")																				  //
 		("profile,p", "Print timing measurements")																				  //
 		("update,u", boost::program_options::value<int>(&jobs)->implicit_value(hardware_concurrency), update_description.c_str()) //
 		("symbol,s", boost::program_options::value<std::string>(), "the symbol to look up")										  //
@@ -82,7 +83,13 @@ int main(int argc, char *argv[]) try {
 		}
 	}
 	if (program_args.contains("test")) {
+		update_dpkg();
 		return 0;
+	}
+	if (program_args.contains("rmdb")) {
+		if (not std::filesystem::remove(data_base_filepath)) {
+			std::cerr << "Failed deleting " << data_base_filepath << '\n';
+		}
 	}
 	if (program_args.contains("profile")) {
 		profile::target = &std::cerr;
