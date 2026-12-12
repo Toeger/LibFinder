@@ -16,7 +16,9 @@
 #include <future>
 #include <iostream>
 #include <print>
+#include <ranges>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -44,19 +46,23 @@ struct Locate_Libraries : Iterable {
 	std::size_t pos;
 };
 
-void update(unsigned int jobs) {
-	std::vector<std::filesystem::path> file_paths = Locate_Libraries{};
-	update(file_paths, jobs);
-}
-
-void update(std::vector<std::filesystem::path> file_paths, unsigned int jobs) {
-	std::atomic<std::size_t> handled_libs{0};
+static void update(std::vector<std::filesystem::path> &&libraries, std::size_t libraries_start_index, Symbol_database::Writer &&writer, int jobs) {
+	if (jobs < 1) {
+		jobs = 1;
+	}
+	if (jobs > Cast{libraries.size()}) {
+		jobs = Cast{libraries.size()};
+	}
+	std::atomic<std::size_t> handled_libs{libraries_start_index};
 	std::atomic<std::size_t> skipped_libs{0};
-	std::cout << "Collecting symbols from " << number(file_paths.size()) << " library candidates...\n" << std::endl;
+	VERBOSE << "Collecting symbols from" << number(libraries.size() - libraries_start_index) << "library candidates...";
 	PROF << "to collect list of libraries";
 
 	const auto &lib_paths = gcc_lib_paths();
-	static auto print_status_update = [library_candidates = file_paths.size()](std::size_t lib_index) {
+	static auto print_status_update = [libraries_start_index, library_candidates = libraries.size()](std::size_t lib_index) {
+		if (profile::verbose_target == nullptr) {
+			return;
+		}
 		if (lib_index == 0) {
 			return;
 		}
@@ -89,10 +95,10 @@ void update(std::vector<std::filesystem::path> file_paths, unsigned int jobs) {
 			}
 			last_updated_lib_index = old_lib_indexes[std::size(old_lib_indexes) - 1 - updates];
 		}
-		const double percentage = Cast{lib_index} * 100. / library_candidates;
+		const double percentage = Cast{lib_index - libraries_start_index} * 100. / (library_candidates - libraries_start_index);
 		std::print("\033[F\033[2K\033[G{:.2f}% ", percentage);
-		double estimate = 1. / (Cast{lib_index} - last_updated_lib_index) * updates * 1. * libs_left;
-		std::pair<int, char> conversions[] = {
+		double estimate = 1. / (Cast{lib_index - libraries_start_index} - last_updated_lib_index) * updates * 1. * libs_left;
+		static constexpr std::pair<int, char> conversions[] = {
 			{0, 's'},
 			{60, 'm'},
 			{60, 'h'},
@@ -117,11 +123,11 @@ void update(std::vector<std::filesystem::path> file_paths, unsigned int jobs) {
 		std::cout << std::endl;
 	};
 
-	auto thread_handler = [&cfile_paths = std::as_const(file_paths), &handled_libs, library_candidates_count = file_paths.size(), &skipped_libs, &lib_paths] {
+	auto thread_handler = [&libs = std::as_const(libraries), &handled_libs, &skipped_libs, &lib_paths] {
 		Symbol_database::Writer symbol_map;
-		for (std::size_t lib_index = handled_libs++; lib_index < std::size(cfile_paths); lib_index = handled_libs++) {
+		for (std::size_t lib_index = handled_libs++; lib_index < std::size(libs); lib_index = handled_libs++) {
 			print_status_update(lib_index);
-			auto &lib_path = cfile_paths[lib_index];
+			const auto &lib_path = libs[lib_index];
 			auto symbols = parse_lib(lib_path, false, lib_paths);
 			if (symbols.empty()) {
 				++skipped_libs;
@@ -141,50 +147,105 @@ void update(std::vector<std::filesystem::path> file_paths, unsigned int jobs) {
 	std::vector<std::future<Symbol_database::Writer>> threads;
 	std::generate_n(std::back_inserter(threads), jobs - 1, [&thread_handler] { return std::async(std::launch::async, thread_handler); });
 	auto symbol_map = thread_handler();
+	symbol_map.merge(std::move(writer));
 
 	PROF << "to parse libraries";
-	std::cerr << '\n';
 
 	for (auto &thread : threads) {
 		symbol_map.merge(thread.get());
 	}
 
 	//write results to disk
-	std::cout << "\033[F\033[2K\033[GFound " << number(symbol_map.symbol_count()) << " symbols in " << number(handled_libs - skipped_libs)
-			  << " libraries, writing database..." << std::endl;
-	const auto stats = symbol_map.write(std::move(file_paths));
+	VERBOSE << "\033[F\033[2K\033[GFound" << number(symbol_map.symbol_count()) << "symbols in" << number(handled_libs - skipped_libs)
+			<< "libraries, writing database...";
 
-	std::cout << "Writing result to " << data_base_filepath << "..." << std::endl;
-	std::cout << "Wrote " << number(stats.unique_symbols) << " unique symbols into " << bytes(stats.symbols_db_size) << " of database with an index of "
-			  << bytes(stats.symbols_index_size) << "\n";
-	std::cout << "Wrote " << number(handled_libs) << " libraries into " << bytes(stats.libs_db_size) << " of database with an index of "
-			  << bytes(stats.libs_index_size) << "\n";
+	VERBOSE << "Writing result to" << data_base_filepath << "...";
+	const auto stats = symbol_map.write(std::move(libraries));
+	VERBOSE << "Wrote" << number(stats.unique_symbols) << "unique symbols into" << bytes(stats.symbols_db_size) << "of database with an index of"
+			<< bytes(stats.symbols_index_size);
+	VERBOSE << "Wrote" << number(handled_libs) << "libraries into" << bytes(stats.libs_db_size) << "of database with an index of"
+			<< bytes(stats.libs_index_size);
 }
 
-void update_dpkg() {
-	const auto current_install_status = get_install_status();
-	const std::string &current_dpkg_install_status = current_install_status.of(Source::dpkg);
+void update(int jobs) {
+	update(Locate_Libraries{}, 0, {}, jobs);
+}
+
+void update(std::vector<std::filesystem::path> &&libraries, int jobs) {
+	update(std::move(libraries), 0, {}, jobs);
+}
+
+void update_dpkg(int jobs) {
+	const auto &current_install_status = get_install_status();
+	const auto &current_dpkg_install_status = current_install_status.of(Source::dpkg);
 	if (current_dpkg_install_status.empty()) {
-		//return update(Dpkg_Packages{} | libraries_of_package);
-		//return update(Libraries_Of_Packages{.dpkg_packages = Dpkg_Packages{}});
 		return;
 	}
-	Symbol_database::Reader reader;
-	const auto &old_dpkg_install_status = reader.get_sources_state().of(Source::dpkg);
+
+	std::optional<Symbol_database::Reader> reader_;
+	try {
+		reader_ = Symbol_database::Reader{};
+	} catch (const std::runtime_error &) {
+		return update(jobs);
+	}
+	auto &reader = *reader_;
+
+	const auto &old_install_status = reader.get_sources_state();
+	const auto &old_dpkg_install_status = old_install_status.of(Source::dpkg);
 	if (current_dpkg_install_status == old_dpkg_install_status) {
 		return;
 	}
 
-	std::set<std::string> libs;
+	std::set<std::string> changed_dpkg_packages;
 	for (auto &&[package, timestamp] : Recently_Changed_Dpkg_Packages{}) {
 		if (timestamp < old_dpkg_install_status) {
 			break;
 		}
-		libs.insert(std::string{package});
+		changed_dpkg_packages.insert(std::string{package});
 	}
+	PROF << "to get" << changed_dpkg_packages.size() << "new packages";
 
-	//Symbol_database::Writer writer;
-
-	//for (auto &[symbol, lib] : reader.symbol_libs("")) {
+	//std::cout << "Changed packages:\n";
+	//for (const auto &pack : changed_dpkg_packages) {
+	//	std::cout << pack << '\n';
 	//}
+	//std::cout << "\n";
+
+	if (changed_dpkg_packages.empty()) {
+		assert(false); //this should be impossible
+		return;
+	}
+	std::unordered_set<std::filesystem::path> new_libs;
+	std::vector<std::string> dpkg_command{"-L"};
+	dpkg_command.append_range(changed_dpkg_packages);
+	const auto package_list = get_output_from_command("dpkg", std::move(dpkg_command));
+	PROF << "to get list of files from dpkg";
+
+	for (auto &&file : package_list | std::views::split(std::string_view{"\n"})) {
+		std::string_view line{file};
+		if (not(line.ends_with(".so") or line.ends_with(".a"))) {
+			continue;
+		}
+		const auto slash_pos = line.rfind('/');
+		//line.remove_prefix(slash_pos + 1);
+		if (line.subview(slash_pos + 1).starts_with("lib")) {
+			new_libs.insert(line);
+		}
+	}
+	//PROF << "to collect list of" << std::size(new_libs) << "lib files from the list of files";
+
+	//std::cout << "New libs:\n";
+	//for (const auto &lib : new_libs) {
+	//	std::cout << lib << '\n';
+	//}
+	//std::cout << "\n";
+
+	auto [writer, old_libs] = Symbol_database::Writer::from_reader(
+		make_iterable(new_libs) | [](const std::filesystem::path &path) { return std::string_view{path.native()}; }, jobs, reader);
+	PROF << "to load old data";
+
+	const auto start_index = old_libs.size();
+	old_libs.append_range(std::move(new_libs));
+
+	update(std::move(old_libs), start_index, std::move(writer), jobs);
 }

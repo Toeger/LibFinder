@@ -49,11 +49,11 @@ struct Libtooling {
 		using std::runtime_error::runtime_error;
 	};
 
-	Libtooling(std::filesystem::path source_directory);
+	Libtooling(const std::filesystem::path &source_directory, const std::filesystem::path &compile_commands_json);
 	Libtooling(Libtooling &&);
 	Libtooling &operator=(Libtooling &&);
 	~Libtooling();
-	std::map<std::string /*mangled_name*/, Symbol_Location> get_locations(std::filesystem::path path);
+	std::map<std::string /*mangled_name*/, Symbol_Location> &get_locations();
 
 	std::unique_ptr<Pimpl> pimpl;
 };

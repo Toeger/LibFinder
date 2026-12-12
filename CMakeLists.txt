@@ -14,7 +14,6 @@ set(SRC_LIST
 	format.cpp
 	generate.cpp
 	iterable.cpp
-	libclang.cpp
 	libparser.cpp
 	libtooling.cpp
 	main.cpp
@@ -30,12 +29,20 @@ set(SRC_LIST
 list(TRANSFORM SRC_LIST REPLACE "\.cpp$" ".h" OUTPUT_VARIABLE HEADER_LIST)
 add_executable(${PROJECT_NAME} ${SRC_LIST} ${HEADER_LIST})
 
-find_package(LLVM 21.1 REQUIRED)
-target_link_libraries(${PROJECT_NAME} PRIVATE clangTooling)
+find_package(LLVM 22.1 REQUIRED CONFIG)
+message(STATUS "Found LLVM ${LLVM_PACKAGE_VERSION}")
+find_package(Clang 22.1 REQUIRED clangTooling libClang)
 
-find_package(Clang 21.1 CONFIG REQUIRED)
-target_link_libraries(${PROJECT_NAME} PRIVATE libclang)
-target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE ${CLANG_INCLUDE_DIRS})
+llvm_map_components_to_libnames(llvm_libs support core irreader)
+set(CLANG_TOOLING_LIBS
+	clangBasic
+	clangFrontend
+	clangTooling
+	${llvm_libs}
+)
+
+set(LIBTOOLING_INCLUDES ${LLVM_INCLUDE_DIRS})
+target_link_libraries(${PROJECT_NAME} PRIVATE ${CLANG_TOOLING_LIBS})
 
 find_package(Boost COMPONENTS program_options REQUIRED)
 target_link_libraries(${PROJECT_NAME} PRIVATE ${Boost_LIBRARIES})
@@ -45,8 +52,10 @@ target_link_libraries(${PROJECT_NAME} PRIVATE ${CMAKE_THREAD_LIBS_INIT})
 
 target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/external)
+target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE ${LIBTOOLING_INCLUDES})
 
-set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -ggdb -Wall -Werror -fsanitize=undefined,address -fno-omit-frame-pointer")
+set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -ggdb -Wall -Werror -fsanitize=undefined,address -fno-omit-frame-pointer -Wl,--no-demangle")
+set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -flto=auto")
 target_compile_features(${PROJECT_NAME} PRIVATE cxx_binary_literals)
 set(MISC_FILES
 	.clang-format
@@ -62,12 +71,12 @@ add_custom_target(MISC_FILES
 find_package(Catch2 REQUIRED)
 aux_source_directory(tests SRC_LIST_TESTS)
 list(REMOVE_ITEM SRC_LIST "./main.cpp" "main.cpp")
-message(${SRC_LIST})
 add_executable(${PROJECT_NAME}_tests ${SRC_LIST} ${SRC_LIST_TESTS})
 target_include_directories(${PROJECT_NAME}_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_include_directories(${PROJECT_NAME}_tests SYSTEM PRIVATE ${CLANG_INCLUDE_DIRS})
+target_include_directories(${PROJECT_NAME}_tests SYSTEM PRIVATE ${LIBTOOLING_INCLUDES})
 target_include_directories(${PROJECT_NAME}_tests SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/external)
-target_link_libraries(${PROJECT_NAME}_tests PRIVATE libclang ${Boost_LIBRARIES} ${CMAKE_THREAD_LIBS_INIT} Catch2::Catch2WithMain clangTooling)
+target_link_libraries(${PROJECT_NAME}_tests PRIVATE ${Boost_LIBRARIES} ${CMAKE_THREAD_LIBS_INIT} Catch2::Catch2WithMain)
+target_link_libraries(${PROJECT_NAME}_tests PRIVATE ${CLANG_TOOLING_LIBS})
 target_compile_definitions(${PROJECT_NAME}_tests PRIVATE TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests")
 aux_source_directory(tests/test_data TESTS_LIST)
 add_custom_target(TEST_FILES

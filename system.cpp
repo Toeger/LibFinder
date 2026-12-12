@@ -74,7 +74,7 @@ std::optional<std::string_view> Reverse_Lines::get_next() {
 	return line;
 }
 
-const std::regex dpkg_entry{R"((\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) status installed ([^:]+):.*)"};
+const std::regex dpkg_entry{R"((\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) (?:(?:upgrade)|(?:remove)|(?:status installed)) ([^:]+):.*)"};
 
 Recently_Changed_Dpkg_Packages::Recently_Changed_Dpkg_Packages() {
 	for (const auto &dir : std::filesystem::directory_iterator{"/var/log/"}) {
@@ -92,7 +92,8 @@ Recently_Changed_Dpkg_Packages::Recently_Changed_Dpkg_Packages() {
 	});
 
 	const auto &dpkg_log = dpkg_logs.back();
-	packages = get_output_from_command(std::string_view{dpkg_log.c_str()}.ends_with(".gz") ? "zgrep" : "grep", {" status installed ", dpkg_log});
+	packages = get_output_from_command(std::string_view{dpkg_log.c_str()}.ends_with(".gz") ? "zgrep" : "grep",
+									   {"-E", " ((upgrade)|(remove)|(status installed)) ", dpkg_log});
 	package_input_stream | packages;
 }
 
@@ -118,8 +119,8 @@ void Recently_Changed_Dpkg_Packages::assign_next(std::optional<Recently_Changed_
 			next = std::nullopt;
 			return;
 		}
-		packages =
-			get_output_from_command(std::string_view{dpkg_logs.back().c_str()}.ends_with(".gz") ? "zgrep" : "grep", {" status installed ", dpkg_logs.back()});
+		packages = get_output_from_command(std::string_view{dpkg_logs.back().c_str()}.ends_with(".gz") ? "zgrep" : "grep",
+										   {"-E", " ((upgrade)|(remove)|(status installed)) ", dpkg_logs.back()});
 		package_input_stream | packages;
 		return assign_next(next);
 	}

@@ -9,7 +9,7 @@ struct Libtooling::Pimpl {
 	std::unique_ptr<clang::tooling::CompilationDatabase> db;
 };
 
-Libtooling::Libtooling(std::filesystem::path source_directory)
+Libtooling::Libtooling(const std::filesystem::path &source_directory, const std::filesystem::path &compile_commands_json)
 	: pimpl{std::make_unique<Libtooling::Pimpl>()} {
 	std::string error;
 	pimpl->db = clang::tooling::CompilationDatabase::loadFromDirectory(source_directory.string(), error);
@@ -47,6 +47,8 @@ Libtooling &Libtooling::operator=(Libtooling &&) = default;
 
 Libtooling::~Libtooling() = default;
 
-std::map<std::string /*mangled_name*/, Libtooling::Symbol_Location> Libtooling::get_locations(std::filesystem::path path) {
-	return {};
+std::map<std::string /*mangled_name*/, Libtooling::Symbol_Location> &Libtooling::get_locations() {
+	//TODO
+	static std::map<std::string /*mangled_name*/, Libtooling::Symbol_Location> locations;
+	return locations;
 }

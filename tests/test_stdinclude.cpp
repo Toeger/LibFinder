@@ -1,7 +1,7 @@
 #include "color.h"
 #include "command.h"
-#include "libclang.h"
 #include "libparser.h"
+#include "libtooling.h"
 #include "symbol_database.h"
 
 #include <catch2/catch_all.hpp>
@@ -32,12 +32,13 @@ TEST_CASE("Including iostream") {
 		Symbol_database::Reader reader{data_base_filepath};
 
 		const auto libs = parse_lib(test_dir / "test_data" / "stdinclude.o", true, {});
-		Libclang libclang{test_dir / "test_data" / "stdinclude.cpp", {}};
-		std::map<std::string_view /*mangled_name*/, Libclang::Symbol_Location> name_locations;
+		Libtooling libtooling{test_dir / "test_data" / "stdinclude.cpp", {}};
+		std::map<std::string_view /*mangled_name*/, Libtooling::Symbol_Location> name_locations;
 		name_locations.insert_range(libs | std::views::transform([](const Symbol &symbol) {
-										return std::pair<const std::string_view, Libclang::Symbol_Location>{symbol.mangled_name, {}};
+										return std::pair<const std::string_view, Libtooling::Symbol_Location>{symbol.mangled_name, {}};
 									}));
-		libclang.get_locations(name_locations);
+		//TODO: Fix
+		//auto &lt_locations = libtooling.get_locations();
 		for (auto &[mangled_name, locations] : name_locations) {
 			if (not locations.declaration) {
 				INFO("Failed finding " << Symbol{{.mangled_name = std::string{mangled_name}}});

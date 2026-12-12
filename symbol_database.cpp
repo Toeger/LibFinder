@@ -1,6 +1,5 @@
 #include "symbol_database.h"
 #include "cast.h"
-#include "color.h"
 #include "command.h"
 #include "profile.h"
 #include "system.h"
@@ -11,9 +10,8 @@
 #include <fstream>
 #include <iostream>
 #include <map>
-#include <print>
-#include <set>
 #include <string>
+#include <unordered_map>
 #include <utility>
 
 #ifdef __linux__
@@ -141,6 +139,149 @@ static void leak(T &t) {
 }
 
 static constexpr auto &magic_number = "LibFinderV1";
+
+struct Symbol_database::Reader::Symbol_Db_Iterator {
+	using value_type = std::string_view;
+	using difference_type = std::ptrdiff_t;
+
+	std::string_view operator*() const {
+		return Extractor{reader->data}[offset()];
+	}
+	Symbol_Db_Iterator &operator++() {
+		++index;
+		return *this;
+	}
+	Symbol_Db_Iterator &operator--() {
+		--index;
+		return *this;
+	}
+	Symbol_Db_Iterator operator++(int) {
+		return {.index = index++, .reader = reader};
+	}
+	Symbol_Db_Iterator operator--(int) {
+		return {.index = index--, .reader = reader};
+	}
+	Symbol_Db_Iterator operator+(std::size_t offset) const {
+		return {.index = index + offset, .reader = reader};
+	}
+	Symbol_Db_Iterator operator-(std::size_t offset) const {
+		return {.index = index - offset, .reader = reader};
+	}
+	difference_type operator-(const Symbol_Db_Iterator &other) const {
+		return Cast<difference_type>(index) - Cast<difference_type>(other.index);
+	}
+	Symbol_Db_Iterator &operator+=(std::size_t offset) {
+		index += offset;
+		return *this;
+	}
+	Symbol_Db_Iterator &operator-=(std::size_t offset) {
+		index -= offset;
+		return *this;
+	}
+	auto operator<=>(const Symbol_Db_Iterator &) const = default;
+	File_Offset offset() const {
+		return Extractor{reader->mangled_symbol_indexes}[index * sizeof(File_Offset)];
+	}
+
+	std::size_t index;
+	const Symbol_database::Reader *reader;
+};
+
+struct Symbol_database::Reader::Libraries_View_Of_Symbol : Iterable {
+	Libraries_View_Of_Symbol(Symbol_database::Reader &reader, std::string_view symbol)
+		: Libraries_View_Of_Symbol{reader, symbol, std::lower_bound(reader.begin(), reader.end(), symbol)} {}
+	Libraries_View_Of_Symbol(Symbol_database::Reader &reader, std::string_view symbol, Symbol_database::Reader::Symbol_Db_Iterator it)
+		: sizeof_Lib_Index{reader.sizeof_Lib_Index}
+		, lib_indexes{reader.lib_indexes}
+		, data{reader.data} {
+		if (it == reader.end()) { //symbol not found
+			return;
+		}
+		ext = Extractor{reader.data}[it.offset(), (++it).offset()];
+		std::string_view symbol_name = ext;
+		if (symbol != symbol_name) {
+			ext = Extractor{};
+		}
+	}
+
+	void assign_next(std::optional<std::string_view> &next) {
+		if (ext) {
+			std::uint64_t lib_index = ext.extract_number(sizeof_Lib_Index);
+			File_Offset lib_offset = Extractor{lib_indexes}[lib_index * sizeof(File_Offset)];
+			next = Extractor{data}[lib_offset];
+			return;
+		}
+		next = std::nullopt;
+	}
+
+	std::uint8_t sizeof_Lib_Index;
+	std::basic_string_view<std::byte> lib_indexes;
+	std::basic_string_view<std::byte> data;
+	Extractor ext;
+};
+
+struct Symbol_database::Reader::Libraries_Of_Symbol_Impl : Libraries_View_Of_Symbol {
+	using Libraries_View_Of_Symbol::Libraries_View_Of_Symbol;
+	void assign_next(std::optional<std::filesystem::path> &next) {
+		if (auto result = get_next<Libraries_View_Of_Symbol &>()) {
+			next = {*result};
+		} else {
+			next = std::nullopt;
+		}
+	}
+};
+
+struct Symbol_database::Reader::Libraries_View_Of_Prefix : Iterable {
+	Libraries_View_Of_Prefix(Symbol_database::Reader &reader_ref, std::string_view prefix_)
+		: reader{&reader_ref}
+		, prefix{prefix_}
+		, iterator{std::lower_bound(reader_ref.begin(), reader_ref.end(), prefix)}
+		, lib_state{reader_ref, prefix, iterator}
+		, symbol{*iterator} {}
+
+	void assign_next(std::optional<std::pair<std::string_view /*symbol*/, std::string_view /*library*/>> &next) {
+		{
+			if (std::optional<std::string_view> opt_path = lib_state.get_next()) {
+				next = {symbol, *opt_path};
+				return;
+			}
+			++iterator;
+			if (iterator == reader->end()) {
+				next = std::nullopt;
+				return;
+			}
+			symbol = *iterator;
+			if (not symbol.starts_with(prefix)) {
+				next = std::nullopt;
+				return;
+			}
+			lib_state = {*reader, symbol, iterator};
+		}
+		return assign_next(next);
+	}
+
+	void next_symbol() {
+		++iterator;
+	}
+
+	Symbol_database::Reader *reader;
+	std::string_view prefix;
+	Symbol_database::Reader::Symbol_Db_Iterator iterator;
+	Symbol_database::Reader::Libraries_View_Of_Symbol lib_state;
+	std::string_view symbol;
+};
+
+struct Symbol_database::Reader::Libraries_Of_Prefix_Impl : Libraries_View_Of_Prefix {
+	using Libraries_View_Of_Prefix::Libraries_View_Of_Prefix;
+
+	void assign_next(std::optional<std::pair<std::string_view /*symbol*/, std::filesystem::path>> &next) {
+		if (auto result = get_next<Libraries_View_Of_Prefix &>()) {
+			next = {result->first, result->second};
+		} else {
+			next = std::nullopt;
+		}
+	}
+};
 
 void Symbol_database::Writer::add(std::string mangled_symbol, std::size_t lib_id) {
 	mangled_data.front().push_back({std::move(mangled_symbol), lib_id});
@@ -294,20 +435,54 @@ Symbol_database::Write_stats Symbol_database::Writer::write(const std::vector<st
 }
 
 std::pair<Symbol_database::Writer, std::vector<std::filesystem::path>>
-Symbol_database::Writer::from_db_file(std::function_ref<bool(std::string_view symbol, std::filesystem::path library)> filter, std::filesystem::path db_file) {
-	Reader reader{db_file};
+Symbol_database::Writer::from_reader(std::unordered_set<std::string_view> exclusions, [[maybe_unused]] int jobs, Symbol_database::Reader &reader) {
+	//if (true or jobs == 1) {
 	Writer writer;
-	std::vector<std::filesystem::path> libraries{""};
-	for (auto &&[symbol, lib] : reader.symbol_libs("")) {
-		if (not filter(symbol, lib)) {
+	struct Numberer {
+		std::size_t operator[](const char *str) {
+			auto [it, inserted] = indexes.insert({str, values.size()});
+			if (inserted) {
+				values.emplace_back(str);
+			}
+			return it->second;
+		}
+
+		std::unordered_map<const char *, std::size_t> indexes;
+		std::vector<std::filesystem::path> values;
+	} numberer;
+	std::unordered_set<const char *> non_existent_libs;
+	std::unordered_set<const char *> existent_libs;
+	for (auto &&[symbol, lib] : Symbol_database::Reader::Libraries_View_Of_Prefix{reader, ""}) {
+		if (non_existent_libs.contains(lib.data()) or exclusions.contains(lib)) {
 			continue;
 		}
-		if (lib != libraries.back()) {
-			libraries.push_back(lib);
+		if (not existent_libs.contains(lib.data())) {
+			if (std::filesystem::exists(lib)) {
+				existent_libs.insert(lib.data());
+			} else {
+				non_existent_libs.insert(lib.data());
+				std::cout << "Removed lib: " << lib << '\n';
+				continue;
+			}
 		}
-		writer.add(std::string{symbol}, libraries.size() - 1);
+		writer.add(std::string{symbol}, numberer[lib.data()]);
 	}
-	return {writer, libraries};
+	return {writer, std::move(numberer.values)};
+	//}
+#if 0
+
+	Writer writer;
+	auto [libraries, index_lookup] = reader.get_libs(exclusions);
+	//PROF << "to get libs";
+
+	for (auto &&[symbol, lib] : Symbol_database::Reader::Libraries_View_Of_Prefix{reader, ""}) {
+		if (auto it = index_lookup.find(lib.data()); it != std::end(index_lookup)) {
+			writer.add(std::string{symbol}, it->second);
+		}
+	}
+	//PROF << "to get symbols";
+	return {writer, std::move(libraries)};
+#endif
 }
 
 void Symbol_database::Writer::merge(Writer &&other) {
@@ -325,7 +500,7 @@ std::size_t Symbol_database::Writer::symbol_count() const {
 	return size;
 }
 
-Symbol_database::Reader::Reader(std::filesystem::path path) {
+Symbol_database::Reader::Reader(const std::filesystem::path &path) {
 	{
 		const int file = open(path.c_str(), O_RDONLY);
 		if (file == -1) {
@@ -404,53 +579,6 @@ Symbol_database::Reader::Symbols_Libraries_Of_Prefix_Iterable Symbol_database::R
 	return {{*this, symbol_prefix}};
 }
 
-struct Symbol_database::Reader::Symbol_Db_Iterator {
-	using value_type = std::string_view;
-	using difference_type = std::ptrdiff_t;
-
-	std::string_view operator*() const {
-		return Extractor{reader->data}[offset()];
-	}
-	Symbol_Db_Iterator &operator++() {
-		++index;
-		return *this;
-	}
-	Symbol_Db_Iterator &operator--() {
-		--index;
-		return *this;
-	}
-	Symbol_Db_Iterator operator++(int) {
-		return {.index = index++, .reader = reader};
-	}
-	Symbol_Db_Iterator operator--(int) {
-		return {.index = index--, .reader = reader};
-	}
-	Symbol_Db_Iterator operator+(std::size_t offset) const {
-		return {.index = index + offset, .reader = reader};
-	}
-	Symbol_Db_Iterator operator-(std::size_t offset) const {
-		return {.index = index - offset, .reader = reader};
-	}
-	difference_type operator-(const Symbol_Db_Iterator &other) const {
-		return static_cast<difference_type>(index) - static_cast<difference_type>(other.index);
-	}
-	Symbol_Db_Iterator &operator+=(std::size_t offset) {
-		index += offset;
-		return *this;
-	}
-	Symbol_Db_Iterator &operator-=(std::size_t offset) {
-		index -= offset;
-		return *this;
-	}
-	auto operator<=>(const Symbol_Db_Iterator &) const = default;
-	File_Offset offset() const {
-		return Extractor{reader->mangled_symbol_indexes}[index * sizeof(File_Offset)];
-	}
-
-	std::size_t index;
-	const Symbol_database::Reader *reader;
-};
-
 Symbol_database::Reader::Symbol_Db_Iterator Symbol_database::Reader::begin() const {
 	return {.index = 0, .reader = this};
 }
@@ -458,72 +586,6 @@ Symbol_database::Reader::Symbol_Db_Iterator Symbol_database::Reader::begin() con
 Symbol_database::Reader::Symbol_Db_Iterator Symbol_database::Reader::end() const {
 	return {.index = symbol_count, .reader = this};
 }
-
-struct Symbol_database::Reader::Libraries_Of_Symbol_Impl : Iterable {
-	Libraries_Of_Symbol_Impl(Symbol_database::Reader &reader, std::string_view symbol)
-		: Libraries_Of_Symbol_Impl{reader, symbol, std::lower_bound(reader.begin(), reader.end(), symbol)} {}
-	Libraries_Of_Symbol_Impl(Symbol_database::Reader &reader, std::string_view symbol, Symbol_database::Reader::Symbol_Db_Iterator it)
-		: sizeof_Lib_Index{reader.sizeof_Lib_Index}
-		, lib_indexes{reader.lib_indexes}
-		, data{reader.data} {
-		if (it == reader.end()) { //symbol not found
-			return;
-		}
-		ext = Extractor{reader.data}[it.offset(), (++it).offset()];
-		std::string_view symbol_name = ext;
-		if (symbol != symbol_name) {
-			ext = Extractor{};
-		}
-	}
-
-	void assign_next(std::optional<std::filesystem::path> &next) {
-		if (ext) {
-			std::uint64_t lib_index = ext.extract_number(sizeof_Lib_Index);
-			File_Offset lib_offset = Extractor{lib_indexes}[lib_index * sizeof(File_Offset)];
-			next = Extractor{data}[lib_offset];
-			return;
-		}
-		next = std::nullopt;
-	}
-
-	std::uint8_t sizeof_Lib_Index;
-	std::basic_string_view<std::byte> lib_indexes;
-	std::basic_string_view<std::byte> data;
-	Extractor ext;
-};
-
-struct Symbol_database::Reader::Libraries_Of_Prefix_Impl {
-	Libraries_Of_Prefix_Impl(Symbol_database::Reader &reader_ref, std::string_view prefix_)
-		: reader{&reader_ref}
-		, prefix{prefix_}
-		, iterator{std::lower_bound(reader_ref.begin(), reader_ref.end(), prefix)}
-		, lib_state{reader_ref, prefix, iterator}
-		, symbol{*iterator} {}
-
-	void assign_next(std::optional<std::pair<std::string_view /*symbol*/, std::filesystem::path>> &result) {
-		{
-			std::optional<std::filesystem::path> opt_path = lib_state.get_next();
-			if (opt_path.has_value()) {
-				result = {symbol, std::move(*opt_path)};
-				return;
-			}
-			++iterator;
-			symbol = *iterator;
-			if (not symbol.starts_with(prefix)) {
-				result = std::nullopt;
-				return;
-			}
-			lib_state = {*reader, symbol, iterator};
-		}
-		return assign_next(result);
-	}
-
-	Symbol_database::Reader *reader;
-	std::string_view prefix;
-	Symbol_database::Reader::Symbol_Db_Iterator iterator;
-	Symbol_database::Reader::Libraries_Of_Symbol_Impl lib_state;
-	std::string_view symbol;
-};
 
 std::string_view Symbol_database::Reader::get_symbol(std::size_t index) const {
 	File_Offset offset = Extractor{mangled_symbol_indexes}[index * sizeof(File_Offset)];

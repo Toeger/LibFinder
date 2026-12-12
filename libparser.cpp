@@ -28,7 +28,7 @@ static std::string_view &skip_past(std::string_view &sv, char c) {
 	return sv;
 }
 
-static void parse_lib(std::vector<Symbol> &symbol_list, std::filesystem::path path, bool include_undefined,
+static void parse_lib(std::vector<Symbol> &symbol_list, const std::filesystem::path &path, bool include_undefined,
 					  const std::vector<std::filesystem::path> &search_dirs);
 
 std::vector<std::filesystem::path> gcc_lib_paths(std::string_view compiler) {
@@ -97,7 +97,7 @@ void for_each_path(std::string_view file, const std::filesystem::path &path1, co
 	for_each_path<1>({file}, path1, paths, function);
 }
 
-static void parse_linker_script(std::vector<Symbol> &symbol_list, std::filesystem::path path, bool include_undefined,
+static void parse_linker_script(std::vector<Symbol> &symbol_list, const std::filesystem::path &path, bool include_undefined,
 								const std::vector<std::filesystem::path> &search_dirs) {
 	std::ifstream file{path};
 	std::string content(std::istreambuf_iterator<char>{file}, {});
@@ -175,7 +175,7 @@ static void parse_linker_script(std::vector<Symbol> &symbol_list, std::filesyste
 	(void)symbol_list;
 }
 
-static void parse_lib(std::vector<Symbol> &symbol_list, std::filesystem::path path, bool include_undefined,
+static void parse_lib(std::vector<Symbol> &symbol_list, const std::filesystem::path &path, bool include_undefined,
 					  const std::vector<std::filesystem::path> &search_dirs) {
 	auto parse_fail = [](std::string_view message) {
 		std::cerr << message << '\n';

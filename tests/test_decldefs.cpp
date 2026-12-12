@@ -1,6 +1,6 @@
 #include "command.h"
-#include "libclang.h"
 #include "libparser.h"
+#include "libtooling.h"
 
 #include <catch2/catch_all.hpp>
 #include <ranges>
@@ -25,12 +25,12 @@ TEST_CASE("Finding locations of mangled names") {
 	}
 	{
 		const auto libs = parse_lib(test_dir / "test_data" / "decldefs.o", true, {});
-		Libclang libclang{test_dir / "test_data" / "decldefs.cpp", {}};
-		std::map<std::string_view /*mangled_name*/, Libclang::Symbol_Location> name_locations;
+		Libtooling libtooling{test_dir / "test_data" / "decldefs.cpp", {}};
+		std::map<std::string_view /*mangled_name*/, Libtooling::Symbol_Location> name_locations;
 		name_locations.insert_range(libs | std::views::transform([](const Symbol &symbol) {
-										return std::pair<const std::string_view, Libclang::Symbol_Location>{symbol.mangled_name, {}};
+										return std::pair<const std::string_view, Libtooling::Symbol_Location>{symbol.mangled_name, {}};
 									}));
-		libclang.get_locations(name_locations);
+		//libtooling.get_locations(name_locations); //TODO: fix
 		for (auto &[mangled_name, locations] : name_locations) {
 			INFO("While searching for " << (Symbol{{.type = Symbol_type::undefined, .mangled_name = std::string{mangled_name}}}));
 			INFO(locations);

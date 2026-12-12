@@ -5,9 +5,9 @@
 #include "system.h"
 
 #include <filesystem>
-#include <functional>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 extern const std::filesystem::path data_base_filepath;
@@ -21,11 +21,10 @@ namespace Symbol_database {
 		std::size_t libs_index_size;
 	};
 
+	struct Reader;
+
 	struct Writer {
-		static std::pair<Writer, std::vector<std::filesystem::path>> from_db_file(
-			std::function_ref<bool(std::string_view symbol, std::filesystem::path library)> filter = [](std::string_view,
-																										std::filesystem::path) { return true; },
-			std::filesystem::path db_file = data_base_filepath);
+		static std::pair<Writer, std::vector<std::filesystem::path>> from_reader(std::unordered_set<std::string_view> exclusions, int jobs, Reader &reader);
 		void add(std::string mangled_symbol, std::size_t lib_id);
 		Write_stats write(const std::vector<std::filesystem::path> &libraries, std::filesystem::path output_file = data_base_filepath);
 		void merge(Writer &&other);
@@ -41,7 +40,7 @@ namespace Symbol_database {
 		struct Symbols_Libraries_Of_Prefix_Iterable;
 
 		public:
-		Reader(std::filesystem::path path = data_base_filepath);
+		Reader(const std::filesystem::path &path = data_base_filepath);
 		~Reader();
 		Reader(Reader &&other);
 		Reader &operator=(Reader &&other);
@@ -80,6 +79,9 @@ namespace Symbol_database {
 			  Iterable {
 			void assign_next(std::optional<std::pair<std::string_view /*symbol*/, std::filesystem::path>> &next);
 		};
+		struct Libraries_View_Of_Prefix;
+		struct Libraries_View_Of_Symbol;
+		friend Writer;
 	};
 }; // namespace Symbol_database
 

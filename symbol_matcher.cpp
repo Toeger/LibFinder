@@ -1,7 +1,8 @@
 #include "symbol_matcher.h"
+
 #include "color.h"
 #include "external/nlohmann/json/json.hpp"
-#include "libclang.h"
+#include "libtooling.h"
 
 #include <algorithm>
 #include <cassert>
@@ -282,7 +283,7 @@ bool Symbol_matcher::is_resolved() const {
 }
 
 static std::string unresolved_result_error_string(const Symbol_matcher::Unresolved_result::Unresolved_result_aggregate &unresolved) {
-	const auto &location = Libclang{unresolved.source_file, unresolved.compile_commands_json_path}.get_locations(unresolved.symbol.mangled_name);
+	const auto &location = Libtooling{unresolved.source_file, unresolved.compile_commands_json_path}.get_locations()[unresolved.symbol.mangled_name];
 	if (location.declaration and location.usage) {
 		return std::format(
 			"{}: Unresolved symbol\n"
@@ -311,8 +312,8 @@ duplicate_symbol_error_string(const Symbol_matcher::Duplicate_symbol_error::Dupl
 							  std::map<std::filesystem::path /*compiled_file*/, std::filesystem::path /*source_file*/> &compiled_to_source_file) {
 	const auto &source1 = compiled_to_source_file[dsea.lib1];
 	const auto &source2 = compiled_to_source_file[dsea.lib2];
-	const auto &location1 = Libclang{source1, dsea.compile_commands_json_path}.get_locations(dsea.symbol.mangled_name);
-	const auto &location2 = Libclang{source2, dsea.compile_commands_json_path}.get_locations(dsea.symbol.mangled_name);
+	const auto &location1 = Libtooling{source1, dsea.compile_commands_json_path}.get_locations()[dsea.symbol.mangled_name];
+	const auto &location2 = Libtooling{source2, dsea.compile_commands_json_path}.get_locations()[dsea.symbol.mangled_name];
 	assert(location1.is_definition and location2.is_definition);
 	if (not(location1.is_definition and location2.is_definition)) {
 		throw std::runtime_error{"Internal error: Failed finding definition"}; //TODO: handle better

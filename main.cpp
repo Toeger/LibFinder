@@ -40,17 +40,16 @@ static void handle_linkcommand(std::span<std::filesystem::path> files) {
 }
 
 int main(int argc, char *argv[]) try {
-	boost::program_options::options_description options(
-		std::format("libfinder finds the libraries that define a given symbol.\nRun {} to make sure all libs are locatable, create an index with "
-					"{} (once every time your libs change) and look up a symbol with {} to get a list of libraries that define [symbol].\nParameters",
-					Color::command("sudo updatedb"), Color::command("libfinder -u"), Color::command("libfinder -s [symbol]")));
+	boost::program_options::options_description options(std::format(
+		"libfinder finds the libraries that define a given symbol.Look up a symbol with {} to get a list of libraries that define [symbol].\nParameters",
+		Color::command("libfinder -s [symbol]")));
 	int jobs = 0;
 	const int hardware_concurrency = Cast{std::thread::hardware_concurrency()};
-	const auto update_description =
-		"update lookup table (must be done before first use) with given number of threads (default=" + std::to_string(hardware_concurrency) + ")";
+	const auto update_description = "update lookup table with given number of threads (default=" + std::to_string(hardware_concurrency) + ")";
 	options.add_options()																										  //
 		("help,h", "print this")																								  //
 		("test,t", "test")																										  //
+		("verbose,v", "Debug output")																							  //
 		("rmdb", "Deletes libfinder's database")																				  //
 		("profile,p", "Print timing measurements")																				  //
 		("update,u", boost::program_options::value<int>(&jobs)->implicit_value(hardware_concurrency), update_description.c_str()) //
@@ -82,29 +81,34 @@ int main(int argc, char *argv[]) try {
 			return -1;
 		}
 	}
-	if (program_args.contains("test")) {
-		update_dpkg();
-		return 0;
+	if (program_args.contains("profile")) {
+		profile::profile_target = &std::cerr;
 	}
+	if (program_args.contains("verbose")) {
+		profile::verbose_target = &std::cout;
+	}
+	if (program_args.contains("help")) {
+		std::cout << options;
+	}
+
 	if (program_args.contains("rmdb")) {
 		if (not std::filesystem::remove(data_base_filepath)) {
 			std::cerr << "Failed deleting " << data_base_filepath << '\n';
 		}
-	}
-	if (program_args.contains("profile")) {
-		profile::target = &std::cerr;
-	}
-	if (program_args.contains("help")) {
-		std::cout << options;
 	}
 	if (program_args.contains("update")) {
 		if (jobs < 1) {
 			std::cerr << "jobs must be at least 1\n";
 			return -1;
 		}
-		update(Cast{jobs});
+		update(jobs);
+	}
+	if (program_args.contains("test")) {
+		update_dpkg(jobs);
+		return 0;
 	}
 	if (program_args.contains("symbol")) {
+		update_dpkg(jobs);
 		const auto &prefix = program_args["symbol"].as<std::string>();
 		std::cout << "All symbols that have the prefix \"" << prefix << "\" and their libraries:\n";
 		Symbol_database::Reader reader{data_base_filepath};
@@ -124,6 +128,7 @@ int main(int argc, char *argv[]) try {
 		return 0; //avoid double newline at end of output
 	}
 	if (program_args.contains("linkcommand")) {
+		update_dpkg(jobs);
 		std::vector<std::filesystem::path> files;
 		files.resize(Cast{argc} - 2);
 		for (int i = 2; i < argc; i++) {
