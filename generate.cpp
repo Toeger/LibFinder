@@ -128,17 +128,17 @@ static void update(std::vector<std::filesystem::path> &&libraries, std::size_t l
 		for (std::size_t lib_index = handled_libs++; lib_index < std::size(libs); lib_index = handled_libs++) {
 			print_status_update(lib_index);
 			const auto &lib_path = libs[lib_index];
-			auto symbols = parse_lib(lib_path, false, lib_paths);
+			auto symbols = parse_lib_owning_views(lib_path, false, lib_paths);
 			if (symbols.empty()) {
 				++skipped_libs;
-				if (not lib_path.string().starts_with("/snap/") and not lib_path.string().starts_with("/home/") and
+				if (not lib_path.native().starts_with("/snap/") and not lib_path.native().starts_with("/home/") and
 					std::filesystem::file_size(lib_path) > 100) {
 					std::clog << "Empty lib: " << lib_path << '\n';
 				}
 				continue;
 			}
 			for (auto &symbol : symbols) {
-				symbol_map.add(std::move(symbol.mangled_name), lib_index);
+				symbol_map.add(symbol.mangled_name, lib_index);
 			}
 		}
 		return symbol_map;
@@ -195,6 +195,7 @@ void update_dpkg(int jobs) {
 	if (current_dpkg_install_status == old_dpkg_install_status) {
 		return;
 	}
+	reader.make_persistent();
 
 	std::set<std::string> changed_dpkg_packages;
 	for (auto &&[package, timestamp] : Recently_Changed_Dpkg_Packages{}) {
@@ -205,11 +206,10 @@ void update_dpkg(int jobs) {
 	}
 	PROF << "to get" << changed_dpkg_packages.size() << "new packages";
 
-	//std::cout << "Changed packages:\n";
-	//for (const auto &pack : changed_dpkg_packages) {
-	//	std::cout << pack << '\n';
-	//}
-	//std::cout << "\n";
+	VERBOSE << "Changed packages:\n";
+	for (const auto &pack : changed_dpkg_packages) {
+		VERBOSE << pack << '\n';
+	}
 
 	if (changed_dpkg_packages.empty()) {
 		assert(false); //this should be impossible
@@ -227,18 +227,16 @@ void update_dpkg(int jobs) {
 			continue;
 		}
 		const auto slash_pos = line.rfind('/');
-		//line.remove_prefix(slash_pos + 1);
 		if (line.subview(slash_pos + 1).starts_with("lib")) {
 			new_libs.insert(line);
 		}
 	}
 	//PROF << "to collect list of" << std::size(new_libs) << "lib files from the list of files";
 
-	//std::cout << "New libs:\n";
-	//for (const auto &lib : new_libs) {
-	//	std::cout << lib << '\n';
-	//}
-	//std::cout << "\n";
+	VERBOSE << "New libs:\n";
+	for (const auto &lib : new_libs) {
+		VERBOSE << lib << '\n';
+	}
 
 	auto [writer, old_libs] = Symbol_database::Writer::from_reader(
 		make_iterable(new_libs) | [](const std::filesystem::path &path) { return std::string_view{path.native()}; }, jobs, reader);

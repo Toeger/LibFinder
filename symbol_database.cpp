@@ -7,19 +7,17 @@
 #include <algorithm>
 #include <cassert>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <map>
 #include <string>
 #include <unordered_map>
 #include <utility>
-
 #ifdef __linux__
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <unistd.h>
-#else
-#error "TODO: Implement Windows version"
 #endif
 
 #if __GNUC__
@@ -283,8 +281,8 @@ struct Symbol_database::Reader::Libraries_Of_Prefix_Impl : Libraries_View_Of_Pre
 	}
 };
 
-void Symbol_database::Writer::add(std::string mangled_symbol, std::size_t lib_id) {
-	mangled_data.front().push_back({std::move(mangled_symbol), lib_id});
+void Symbol_database::Writer::add(std::string_view mangled_symbol, std::size_t lib_id) {
+	mangled_data.front().push_back({mangled_symbol, lib_id});
 }
 
 struct File_Writer {
@@ -359,11 +357,9 @@ static std::uint8_t bytes_required_for(std::size_t n) {
 
 Symbol_database::Write_stats Symbol_database::Writer::write(const std::vector<std::filesystem::path> &libraries, std::filesystem::path output_file) {
 	Symbol_database::Write_stats stats;
-	std::ofstream file{output_file, std::ios_base::out | std::ios_base::binary};
-	File_Writer writer{file};
 	const std::uint8_t sizeof_Lib_Index = bytes_required_for(libraries.size());
 
-	std::map<std::string /*mangled_symbol*/, std::string /*libs*/> mangled_symbol_db;
+	std::map<std::string_view /*mangled_symbol*/, std::string /*libs*/> mangled_symbol_db;
 
 	for (const auto &list : mangled_data) {
 		for (auto &[symbol, lib] : list) {
@@ -374,6 +370,9 @@ Symbol_database::Write_stats Symbol_database::Writer::write(const std::vector<st
 	PROF << "to sort through symbols";
 
 	stats.unique_symbols = mangled_symbol_db.size();
+
+	std::ofstream file{output_file, std::ios_base::out | std::ios_base::binary};
+	File_Writer writer{file};
 
 	writer << magic_number;
 
@@ -439,7 +438,7 @@ Symbol_database::Writer::from_reader(std::unordered_set<std::string_view> exclus
 	//if (true or jobs == 1) {
 	Writer writer;
 	struct Numberer {
-		std::size_t operator[](const char *str) {
+		std::size_t operator[](std::string_view str) {
 			auto [it, inserted] = indexes.insert({str, values.size()});
 			if (inserted) {
 				values.emplace_back(str);
@@ -447,7 +446,7 @@ Symbol_database::Writer::from_reader(std::unordered_set<std::string_view> exclus
 			return it->second;
 		}
 
-		std::unordered_map<const char *, std::size_t> indexes;
+		std::unordered_map<std::string_view, std::size_t> indexes;
 		std::vector<std::filesystem::path> values;
 	} numberer;
 	std::unordered_set<const char *> non_existent_libs;
@@ -465,7 +464,14 @@ Symbol_database::Writer::from_reader(std::unordered_set<std::string_view> exclus
 				continue;
 			}
 		}
-		writer.add(std::string{symbol}, numberer[lib.data()]);
+		const auto lib_number = numberer[lib];
+		if (auto &entries = writer.mangled_data.back(); not entries.empty()) {
+			if (const auto &last_entry = entries.back(); last_entry.first == symbol and last_entry.second == lib_number) {
+				std::cout << "Duplicate entry " << symbol << " of lib " << lib << " found\n";
+				continue;
+			}
+		}
+		writer.add(symbol, lib_number);
 	}
 	return {writer, std::move(numberer.values)};
 	//}
@@ -477,7 +483,7 @@ Symbol_database::Writer::from_reader(std::unordered_set<std::string_view> exclus
 
 	for (auto &&[symbol, lib] : Symbol_database::Reader::Libraries_View_Of_Prefix{reader, ""}) {
 		if (auto it = index_lookup.find(lib.data()); it != std::end(index_lookup)) {
-			writer.add(std::string{symbol}, it->second);
+			writer.add(symbol, it->second);
 		}
 	}
 	//PROF << "to get symbols";
@@ -501,7 +507,15 @@ std::size_t Symbol_database::Writer::symbol_count() const {
 }
 
 Symbol_database::Reader::Reader(const std::filesystem::path &path) {
-	{
+	constexpr bool linux =
+#ifdef __linux__
+		true
+#else
+		false
+#endif
+		;
+	//TODO: Implement Windows memory mapped file
+	if (linux) {
 		const int file = open(path.c_str(), O_RDONLY);
 		if (file == -1) {
 			throw std::runtime_error{std::format("Errno {}: Failed opening file {}", errno, path)};
@@ -521,6 +535,24 @@ Symbol_database::Reader::Reader(const std::filesystem::path &path) {
 		if (data.data() == MAP_FAILED) {
 			throw std::runtime_error{std::format("Errno {}: Failed memory-mapping {}", errno, path)};
 		}
+	} else {
+		constexpr std::size_t read_size = 4096;
+		auto stream = std::ifstream(path);
+		stream.exceptions(std::ios_base::badbit);
+
+		if (not stream) {
+			throw std::ios_base::failure(std::format("Failed opening file {}", path));
+		}
+
+		auto buf = std::basic_string<std::byte>{};
+		buf.resize(read_size);
+		std::basic_string<std::byte> backing_memory;
+		while (stream.read(reinterpret_cast<char *>(buf.data()), read_size)) {
+			backing_memory.append(buf, 0, stream.gcount());
+		}
+		backing_memory.append(buf, 0, stream.gcount());
+		data = backing_memory;
+		make_persistent();
 	}
 
 	Extractor ext{data};
@@ -540,31 +572,13 @@ Symbol_database::Reader::Reader(const std::filesystem::path &path) {
 	lib_indexes = ext.data;
 }
 
-Symbol_database::Reader::~Reader() {
-	if (data.data()) {
-		munmap(const_cast<void *>(static_cast<const void *>(data.data())), data.size());
+void Symbol_database::Reader::make_persistent() {
+	if (backing) {
+		return;
 	}
-}
-
-#define SYMBOL_DATABASE_MEMBERS X(data), X(symbol_count), X(sizeof_Lib_Index), X(mangled_symbol_indexes), X(lib_indexes), X(status)
-
-Symbol_database::Reader::Reader(Reader &&other)
-	:
-#define X(MEMBER)                                                                                                                                              \
-	MEMBER {                                                                                                                                                   \
-		std::move(other.MEMBER)                                                                                                                                \
-	}
-	SYMBOL_DATABASE_MEMBERS
-#undef X
-{
-	other.data = {};
-}
-
-Symbol_database::Reader &Symbol_database::Reader::operator=(Symbol_database::Reader &&other) {
-#define X(MEMBER) std::swap(MEMBER, other.MEMBER)
-	(SYMBOL_DATABASE_MEMBERS);
-#undef X
-	return *this;
+	backing.reset(new std::byte[data.size()]);
+	std::copy(std::begin(data), std::end(data), backing.get());
+	data = {backing.get(), data.size()};
 }
 
 const Sources_state &Symbol_database::Reader::get_sources_state() {

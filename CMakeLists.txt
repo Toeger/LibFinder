@@ -30,7 +30,6 @@ list(TRANSFORM SRC_LIST REPLACE "\.cpp$" ".h" OUTPUT_VARIABLE HEADER_LIST)
 add_executable(${PROJECT_NAME} ${SRC_LIST} ${HEADER_LIST})
 
 find_package(LLVM 22.1 REQUIRED CONFIG)
-message(STATUS "Found LLVM ${LLVM_PACKAGE_VERSION}")
 find_package(Clang 22.1 REQUIRED clangTooling libClang)
 
 llvm_map_components_to_libnames(llvm_libs support core irreader)
@@ -55,7 +54,7 @@ target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE
 target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE ${LIBTOOLING_INCLUDES})
 
 set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -ggdb -Wall -Werror -fsanitize=undefined,address -fno-omit-frame-pointer -Wl,--no-demangle")
-set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -flto=auto")
+set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -flto=auto -Wl,--no-demangle")
 target_compile_features(${PROJECT_NAME} PRIVATE cxx_binary_literals)
 set(MISC_FILES
 	.clang-format

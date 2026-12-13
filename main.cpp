@@ -111,7 +111,7 @@ int main(int argc, char *argv[]) try {
 		update_dpkg(jobs);
 		const auto &prefix = program_args["symbol"].as<std::string>();
 		std::cout << "All symbols that have the prefix \"" << prefix << "\" and their libraries:\n";
-		Symbol_database::Reader reader{data_base_filepath};
+		Symbol_database::Reader reader;
 		std::map<std::string_view, std::vector<std::filesystem::path>> symbols_libs;
 		for (auto &&[symbol, lib] : reader.symbol_libs(prefix)) {
 			symbols_libs[symbol].push_back(lib);

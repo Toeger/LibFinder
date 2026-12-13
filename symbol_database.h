@@ -5,7 +5,6 @@
 #include "system.h"
 
 #include <filesystem>
-#include <string>
 #include <string_view>
 #include <unordered_set>
 #include <vector>
@@ -25,13 +24,13 @@ namespace Symbol_database {
 
 	struct Writer {
 		static std::pair<Writer, std::vector<std::filesystem::path>> from_reader(std::unordered_set<std::string_view> exclusions, int jobs, Reader &reader);
-		void add(std::string mangled_symbol, std::size_t lib_id);
+		void add(std::string_view mangled_symbol, std::size_t lib_id);
 		Write_stats write(const std::vector<std::filesystem::path> &libraries, std::filesystem::path output_file = data_base_filepath);
 		void merge(Writer &&other);
 		std::size_t symbol_count() const;
 
 		private:
-		std::vector<std::vector<std::pair<std::string /*mangled_symbol*/, std::size_t /*libindex*/>>> mangled_data{{}};
+		std::vector<std::vector<std::pair<std::string_view /*mangled_symbol*/, std::size_t /*libindex*/>>> mangled_data{{}};
 	};
 
 	struct Reader {
@@ -41,9 +40,8 @@ namespace Symbol_database {
 
 		public:
 		Reader(const std::filesystem::path &path = data_base_filepath);
-		~Reader();
-		Reader(Reader &&other);
-		Reader &operator=(Reader &&other);
+
+		void make_persistent();
 
 		Libraries_Of_Symbol_Iterable libs(std::string_view symbol);
 		Symbols_Libraries_Of_Prefix_Iterable symbol_libs(std::string_view symbol_prefix);
@@ -62,6 +60,7 @@ namespace Symbol_database {
 		std::basic_string_view<std::byte> mangled_symbol_indexes;
 		std::basic_string_view<std::byte> lib_indexes;
 		Sources_state status;
+		std::unique_ptr<std::byte[]> backing;
 
 		struct Libraries_Of_Symbol_Impl;
 		friend Libraries_Of_Symbol_Impl;

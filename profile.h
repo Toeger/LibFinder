@@ -30,21 +30,16 @@ struct Endler {
 				return;                                                                                                                                        \
 			}                                                                                                                                                  \
 			auto n = std::chrono::high_resolution_clock::now();                                                                                                \
-			(*profile::profile_target) << __FILE__ << ':' << __LINE__ << ": "                                                                                  \
+			std::string_view file = __FILE__;                                                                                                                  \
+			auto pos = file.rfind('/');                                                                                                                        \
+			if (pos != file.npos) {                                                                                                                            \
+				file.remove_prefix(pos + 1);                                                                                                                   \
+			}                                                                                                                                                  \
+			(*profile::profile_target) << file << ':' << __LINE__ << ": "                                                                                      \
 									   << static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(n - profile::now).count()) / 1000. << "s"; \
 			profile::now = n;                                                                                                                                  \
 		}(),                                                                                                                                                   \
 		Endler{})
 
 #define VERBOSE                                                                                                                                                \
-	(                                                                                                                                                          \
-		[] {                                                                                                                                                   \
-			if (profile::verbose_target == nullptr) {                                                                                                          \
-				return;                                                                                                                                        \
-			}                                                                                                                                                  \
-			auto n = std::chrono::high_resolution_clock::now();                                                                                                \
-			(*profile::verbose_target) << __FILE__ << ':' << __LINE__ << ": "                                                                                  \
-									   << static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(n - profile::now).count()) / 1000. << "s"; \
-			profile::now = n;                                                                                                                                  \
-		}(),                                                                                                                                                   \
-		Endler{})
+	Endler {}

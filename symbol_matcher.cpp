@@ -13,10 +13,10 @@
 #include <ranges>
 #include <set>
 
-Symbol_matcher::Symbol_matcher(std::filesystem::path data_base)
+Symbol_matcher::Symbol_matcher(const std::filesystem::path &data_base)
 	: db{data_base} {}
 
-void Symbol_matcher::add(Symbol symbol, std::filesystem::path origin) {
+void Symbol_matcher::add(Symbol<> symbol, const std::filesystem::path &origin) {
 	switch (symbol.type) {
 		case Symbol_type::undefined:
 			if (defined.contains(symbol.mangled_name)) {
@@ -53,7 +53,7 @@ void Symbol_matcher::add(Symbol symbol, std::filesystem::path origin) {
 	}
 }
 
-void Symbol_matcher::load_compile_commands_json(std::filesystem::path file_path) {
+void Symbol_matcher::load_compile_commands_json(const std::filesystem::path &file_path) {
 	compile_commands_json_path = file_path;
 	compile_commands_json_path.remove_filename();
 	std::ifstream compile_commands{file_path};
@@ -163,7 +163,7 @@ void Symbol_matcher::add_lib(const std::filesystem::path &lib, const std::vector
 	}
 }
 
-std::size_t Symbol_matcher::origin_index(std::filesystem::path origin) {
+std::size_t Symbol_matcher::origin_index(const std::filesystem::path &origin) {
 	auto pos = std::ranges::find(origins, origin);
 	std::size_t index = pos - std::begin(origins);
 	if (index == std::size(origins)) {
@@ -211,7 +211,7 @@ std::string Symbol_matcher::resolve_to_command() {
 			//++it;
 			//continue;
 			throw Unresolved_result{{
-				.symbol = {{.type = Symbol_type::undefined, .mangled_name = symbol}},
+				.symbol = {.type = Symbol_type::undefined, .mangled_name = symbol},
 				.compiled_file = origins[type_origin.origin_index],
 				.source_file = compiled_to_source_file[origins[type_origin.origin_index]],
 				.compile_commands_json_path = compile_commands_json_path,

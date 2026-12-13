@@ -29,19 +29,19 @@ TEST_CASE("Including iostream") {
 	{
 		INFO("Inspecting " << Color::file(std::filesystem::absolute(test_dir / source).string()));
 		INFO("Compiled " << Color::file(std::filesystem::absolute(test_dir / compiled).string()));
-		Symbol_database::Reader reader{data_base_filepath};
+		Symbol_database::Reader reader;
 
 		const auto libs = parse_lib(test_dir / "test_data" / "stdinclude.o", true, {});
 		Libtooling libtooling{test_dir / "test_data" / "stdinclude.cpp", {}};
 		std::map<std::string_view /*mangled_name*/, Libtooling::Symbol_Location> name_locations;
-		name_locations.insert_range(libs | std::views::transform([](const Symbol &symbol) {
+		name_locations.insert_range(libs | std::views::transform([](const Symbol<> &symbol) {
 										return std::pair<const std::string_view, Libtooling::Symbol_Location>{symbol.mangled_name, {}};
 									}));
 		//TODO: Fix
 		//auto &lt_locations = libtooling.get_locations();
 		for (auto &[mangled_name, locations] : name_locations) {
 			if (not locations.declaration) {
-				INFO("Failed finding " << Symbol{{.mangled_name = std::string{mangled_name}}});
+				INFO("Failed finding " << Symbol<true>{.mangled_name = mangled_name});
 				INFO(locations);
 				bool found_any_libraries{};
 				CHECK(found_any_libraries);

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cstring>
 #include <cxxabi.h>
 #include <filesystem>
 #include <format>
@@ -28,7 +29,8 @@ static std::string_view &skip_past(std::string_view &sv, char c) {
 	return sv;
 }
 
-static void parse_lib(std::vector<Symbol> &symbol_list, const std::filesystem::path &path, bool include_undefined,
+template <bool views>
+static void parse_lib(std::vector<Symbol<views>> &symbol_list, const std::filesystem::path &path, bool include_undefined,
 					  const std::vector<std::filesystem::path> &search_dirs);
 
 std::vector<std::filesystem::path> gcc_lib_paths(std::string_view compiler) {
@@ -97,7 +99,8 @@ void for_each_path(std::string_view file, const std::filesystem::path &path1, co
 	for_each_path<1>({file}, path1, paths, function);
 }
 
-static void parse_linker_script(std::vector<Symbol> &symbol_list, const std::filesystem::path &path, bool include_undefined,
+template <bool views>
+static void parse_linker_script(std::vector<Symbol<views>> &symbol_list, const std::filesystem::path &path, bool include_undefined,
 								const std::vector<std::filesystem::path> &search_dirs) {
 	std::ifstream file{path};
 	std::string content(std::istreambuf_iterator<char>{file}, {});
@@ -171,17 +174,44 @@ static void parse_linker_script(std::vector<Symbol> &symbol_list, const std::fil
 		std::string_view line{std::begin(content) + offset, std::find(std::begin(content) + offset, std::end(content), '\n')};
 		throw std::runtime_error{std::format("Failed parsing linker script {} in line\n{}", path.c_str(), line)};
 	}
-	(void)include_undefined;
-	(void)symbol_list;
 }
 
-static void parse_lib(std::vector<Symbol> &symbol_list, const std::filesystem::path &path, bool include_undefined,
+struct String_View_Allocator {
+	static constexpr std::size_t size = 1024 * 1024 * 128;
+
+	std::string_view operator()(std::string_view sv) {
+		if (current_size < sv.size()) {
+			auto next_block = std::make_unique<Block>();
+			next_block->next = std::move(data);
+			data = std::move(next_block);
+			current = data->data;
+			current_size = size;
+		}
+		std::memcpy(current, sv.data(), sv.size());
+		std::string_view retval = {current, sv.size()};
+		current += sv.size();
+		return retval;
+	}
+
+	std::string_view memory{new char[size], size};
+	struct Block {
+		char data[size];
+		std::unique_ptr<Block> next = nullptr;
+	};
+	std::unique_ptr<Block> data;
+	char *current;
+	std::size_t current_size;
+
+} static string_view_allocator;
+
+template <bool views>
+static void parse_lib(std::vector<Symbol<views>> &symbol_list, const std::filesystem::path &path, bool include_undefined,
 					  const std::vector<std::filesystem::path> &search_dirs) {
 	auto parse_fail = [](std::string_view message) {
 		std::cerr << message << '\n';
 		exit(-1);
 	};
-	auto symbols = get_output_from_command("objdump", {"-tTw", path.string()});
+	auto symbols = get_output_from_command("objdump", {"-tTw", path.native()});
 	if (symbols.empty()) {
 		parse_linker_script(symbol_list, path, include_undefined, search_dirs);
 		return;
@@ -231,7 +261,11 @@ static void parse_lib(std::vector<Symbol> &symbol_list, const std::filesystem::p
 			if (std::ranges::find(ignored_symbols, line) != std::end(ignored_symbols)) {
 				continue;
 			}
-			symbol_list.push_back(Symbol{{.type = type, .mangled_name = std::string{line}}});
+			if constexpr (views) {
+				symbol_list.push_back(Symbol<views>{.type = type, .mangled_name = string_view_allocator(line)});
+			} else {
+				symbol_list.push_back(Symbol<views>{.type = type, .mangled_name = std::string{line}});
+			}
 		} else {
 			parse_fail(std::format("Failed parsing line for {}:\n{}\nSpace expected", path.c_str(), line));
 			continue;
@@ -239,32 +273,36 @@ static void parse_lib(std::vector<Symbol> &symbol_list, const std::filesystem::p
 	}
 }
 
-std::vector<Symbol> parse_lib(std::filesystem::path path, bool include_undefined, const std::vector<std::filesystem::path> &search_dirs) {
-	std::vector<Symbol> symbol_list;
+std::vector<Symbol<>> parse_lib(const std::filesystem::path &path, bool include_undefined, const std::vector<std::filesystem::path> &search_dirs) {
+	std::vector<Symbol<>> symbol_list;
 	parse_lib(symbol_list, path, include_undefined, search_dirs);
 	return symbol_list;
 }
 
-Symbol::Symbol(Aggregate &&aggregate)
-	: type{std::move(aggregate.type)}
-	, mangled_name{std::move(aggregate.mangled_name)} {}
-
-Symbol::Symbol(Symbol_type type_, std::string mangled_name_)
-	: type{std::move(type_)}
-	, mangled_name{std::move(mangled_name_)} {}
-
-std::string Symbol::demangled_name() const {
-	return demangled_name(mangled_name);
+std::vector<Symbol<true>> parse_lib_owning_views(const std::filesystem::path &path, bool include_undefined,
+												 const std::vector<std::filesystem::path> &search_dirs) {
+	std::vector<Symbol<true>> symbol_list;
+	parse_lib(symbol_list, path, include_undefined, search_dirs);
+	return symbol_list;
 }
 
-std::string Symbol::base_name() const {
-	auto name = demangled_name();
-	std::string_view trunc = name;
+static std::string base_name(std::string_view demangled_name) {
+	std::string_view trunc = demangled_name;
 	narrow_to_base_name(trunc);
 	return std::string{trunc};
 }
 
-void Symbol::narrow_to_base_name(std::string_view &name) {
+template <>
+std::string Symbol<true>::base_name() const {
+	return ::base_name(demangled_name());
+}
+
+template <>
+std::string Symbol<false>::base_name() const {
+	return ::base_name(demangled_name());
+}
+
+void narrow_to_base_name(std::string_view &name) {
 	for (std::size_t i = 0; i < std::size(name); i++) {
 		switch (name[i]) {
 			case '(':
@@ -277,25 +315,25 @@ void Symbol::narrow_to_base_name(std::string_view &name) {
 	}
 }
 
-std::string Symbol::demangled_name(std::string mangled_name) {
+std::string demangled_name(std::string_view mangled_name) {
 	if (mangled_name.size() < 3) {
-		return mangled_name;
+		return std::string{mangled_name};
 	}
 	if (mangled_name[0] != '_' or mangled_name[1] != 'Z') {
-		return mangled_name;
+		return std::string{mangled_name};
 	}
 	int status = 1;
-	std::unique_ptr<char, decltype([](char *s) { std::free(s); })> p{abi::__cxa_demangle(mangled_name.c_str(), nullptr, nullptr, &status)};
+	std::unique_ptr<char, decltype([](char *s) { std::free(s); })> p{abi::__cxa_demangle(mangled_name.data(), nullptr, nullptr, &status)};
 	if (status) {
-		auto result = get_output_from_command("llvm-cxxfilt-21", {mangled_name});
+		auto result = get_output_from_command("llvm-cxxfilt-21", {std::string{mangled_name}});
 		result.pop_back();
 		return result;
 	}
 	return p.get();
 }
 
-std::ostream &operator<<(std::ostream &os, const Symbol &symbol) {
-	switch (symbol.type) {
+static std::ostream &operator_ls(std::ostream &os, Symbol_type type, std::string_view mangled_name, std::string_view demangled_name) {
+	switch (type) {
 		case Symbol_type::defined:
 			os << Color::symbol_type("defined");
 			break;
@@ -306,7 +344,15 @@ std::ostream &operator<<(std::ostream &os, const Symbol &symbol) {
 			os << Color::symbol_type("undefined");
 			break;
 	}
-	os << " symbol " << Color::symbol(symbol.mangled_name) << " (" << Color::symbol(symbol.demangled_name()) << ')';
+	os << " symbol " << Color::symbol(mangled_name) << " (" << Color::symbol(demangled_name) << ')';
 
 	return os;
+}
+
+std::ostream &operator<<(std::ostream &os, const Symbol<true> &symbol) {
+	return operator_ls(os, symbol.type, symbol.mangled_name, symbol.demangled_name());
+}
+
+std::ostream &operator<<(std::ostream &os, const Symbol<false> &symbol) {
+	return operator_ls(os, symbol.type, symbol.mangled_name, symbol.demangled_name());
 }
