@@ -548,9 +548,9 @@ Symbol_database::Reader::Reader(const std::filesystem::path &path) {
 		buf.resize(read_size);
 		std::basic_string<std::byte> backing_memory;
 		while (stream.read(reinterpret_cast<char *>(buf.data()), read_size)) {
-			backing_memory.append(buf, 0, stream.gcount());
+			backing_memory.append(buf, 0, Cast{stream.gcount()});
 		}
-		backing_memory.append(buf, 0, stream.gcount());
+		backing_memory.append(buf, 0, Cast{stream.gcount()});
 		data = backing_memory;
 		make_persistent();
 	}
@@ -572,12 +572,32 @@ Symbol_database::Reader::Reader(const std::filesystem::path &path) {
 	lib_indexes = ext.data;
 }
 
+Symbol_database::Reader::Reader(Reader &&other) {
+	swap(*this, other);
+}
+
+Symbol_database::Reader &Symbol_database::Reader::operator=(Reader &&other) {
+	swap(*this, other);
+	return *this;
+}
+
+Symbol_database::Reader::~Reader() {
+#ifdef __linux__
+	if (data.size() and not backing) {
+		munmap(const_cast<std::byte *>(data.data()), data.size());
+	}
+#endif
+}
+
 void Symbol_database::Reader::make_persistent() {
-	if (backing) {
+	if (backing or data.empty()) {
 		return;
 	}
 	backing.reset(new std::byte[data.size()]);
 	std::copy(std::begin(data), std::end(data), backing.get());
+#ifdef __linux__
+	munmap(const_cast<std::byte *>(data.data()), data.size());
+#endif
 	data = {backing.get(), data.size()};
 }
 
@@ -599,6 +619,11 @@ Symbol_database::Reader::Symbol_Db_Iterator Symbol_database::Reader::begin() con
 
 Symbol_database::Reader::Symbol_Db_Iterator Symbol_database::Reader::end() const {
 	return {.index = symbol_count, .reader = this};
+}
+
+void Symbol_database::swap(Symbol_database::Reader &lhs, Symbol_database::Reader &rhs) {
+	swap(std::tie(lhs.data, lhs.symbol_count, lhs.sizeof_Lib_Index, lhs.mangled_symbol_indexes, lhs.lib_indexes, lhs.status, lhs.backing),
+		 std::tie(rhs.data, rhs.symbol_count, rhs.sizeof_Lib_Index, rhs.mangled_symbol_indexes, rhs.lib_indexes, rhs.status, rhs.backing));
 }
 
 std::string_view Symbol_database::Reader::get_symbol(std::size_t index) const {

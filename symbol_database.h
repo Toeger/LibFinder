@@ -33,6 +33,7 @@ namespace Symbol_database {
 		std::vector<std::vector<std::pair<std::string_view /*mangled_symbol*/, std::size_t /*libindex*/>>> mangled_data{{}};
 	};
 
+	void swap(Reader &lhs, Reader &rhs);
 	struct Reader {
 		private:
 		struct Libraries_Of_Symbol_Iterable;
@@ -40,6 +41,9 @@ namespace Symbol_database {
 
 		public:
 		Reader(const std::filesystem::path &path = data_base_filepath);
+		Reader(Reader &&);
+		Reader &operator=(Reader &&);
+		~Reader();
 
 		void make_persistent();
 
@@ -50,16 +54,17 @@ namespace Symbol_database {
 
 		private:
 		struct Symbol_Db_Iterator;
+		friend void swap(Reader &lhs, Reader &rhs);
 		std::string_view get_symbol(std::size_t index) const;
 		Symbol_Db_Iterator begin() const;
 		Symbol_Db_Iterator end() const;
 
 		std::basic_string_view<std::byte> data;
 		std::uint32_t symbol_count{};
-		std::uint8_t sizeof_Lib_Index;
+		std::uint8_t sizeof_Lib_Index{};
 		std::basic_string_view<std::byte> mangled_symbol_indexes;
 		std::basic_string_view<std::byte> lib_indexes;
-		Sources_state status;
+		Sources_state status{};
 		std::unique_ptr<std::byte[]> backing;
 
 		struct Libraries_Of_Symbol_Impl;
