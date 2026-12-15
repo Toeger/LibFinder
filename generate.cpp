@@ -23,6 +23,7 @@
 #include <string_view>
 #include <utility>
 
+#if 0
 struct Locate_Libraries : Iterable {
 	Locate_Libraries()
 		: output{get_output_from_command("locate", {"-m0bser", "--regextype", "awk", "^lib.*\\.(so|a)$"})}
@@ -45,6 +46,7 @@ struct Locate_Libraries : Iterable {
 	std::string output;
 	std::size_t pos;
 };
+#endif
 
 static void update(std::vector<std::filesystem::path> &&libraries, std::size_t libraries_start_index, Symbol_database::Writer &&writer, int jobs) {
 	if (jobs < 1) {
@@ -133,7 +135,7 @@ static void update(std::vector<std::filesystem::path> &&libraries, std::size_t l
 				++skipped_libs;
 				if (not lib_path.native().starts_with("/snap/") and not lib_path.native().starts_with("/home/") and
 					std::filesystem::file_size(lib_path) > 100) {
-					std::clog << "Empty lib: " << lib_path << '\n';
+					VERBOSE << "Empty lib: " << lib_path;
 				}
 				continue;
 			}
@@ -168,7 +170,7 @@ static void update(std::vector<std::filesystem::path> &&libraries, std::size_t l
 }
 
 void update(int jobs) {
-	update(Locate_Libraries{}, 0, {}, jobs);
+	update(Dpkg_Libraries{}, 0, {}, jobs);
 }
 
 void update(std::vector<std::filesystem::path> &&libraries, int jobs) {

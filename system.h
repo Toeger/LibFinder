@@ -32,6 +32,14 @@ struct Dpkg_Packages : Iterable {
 	std::string_view view;
 };
 
+struct Dpkg_Libraries : Iterable {
+	Dpkg_Libraries();
+	void assign_next(std::optional<std::filesystem::path> &next);
+
+	private:
+	std::string libs;
+};
+
 struct Reverse_Lines : Iterable {
 	std::string_view lines;
 	char separator = '\n';

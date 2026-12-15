@@ -205,3 +205,40 @@ Sources_state Sources_state::from_string(std::string_view str) {
 	}
 	return retval;
 }
+
+Dpkg_Libraries::Dpkg_Libraries() {
+	auto packages = get_output_from_command("dpkg", {"-l"});
+	std::vector<std::string> command = {"-L"}; //TODO: Add xargs
+	for (auto subrange : std::views::split(packages, std::string_view("\n"))) {
+		std::string_view line{subrange};
+		if (not line.starts_with("ii  ")) {
+			continue;
+		}
+		line.remove_prefix(4);
+		line.remove_suffix(line.size() - line.find(' '));
+		command.emplace_back(line);
+	}
+	auto files = get_output_from_command("dpkg", std::move(command));
+	for (auto subrange : std::views::split(files, std::string_view{"\n"})) {
+		std::string_view lib{subrange};
+		if (not(lib.ends_with(".so") or lib.ends_with(".a"))) {
+			continue;
+		}
+		const auto slash_pos = lib.rfind('/');
+		if (lib.subview(slash_pos + 1).starts_with("lib")) {
+			libs += '\n';
+			libs += lib;
+		}
+	}
+}
+
+void Dpkg_Libraries::assign_next(std::optional<std::filesystem::path> &next) {
+	if (libs.empty()) {
+		next = std::nullopt;
+		return;
+	}
+	const auto nlpos = libs.rfind('\n');
+	assert(nlpos != libs.npos);
+	next = {libs.data() + nlpos + 1};
+	libs.resize(nlpos);
+}
