@@ -2,17 +2,15 @@
 
 #pragma once
 
+#include "bimpl.h"
 #include "color.h"
 
 #include <filesystem>
 #include <map>
-#include <memory>
 #include <ostream>
 #include <stdexcept>
 
 struct Libtooling {
-	struct Pimpl;
-
 	struct Location {
 		std::filesystem::path path{};
 		unsigned int line{};
@@ -50,13 +48,16 @@ struct Libtooling {
 	};
 
 	Libtooling(const std::filesystem::path &source_directory, const std::filesystem::path &compile_commands_json);
-	Libtooling(Libtooling &&);
-	Libtooling &operator=(Libtooling &&);
-	~Libtooling();
 	std::map<std::string /*mangled_name*/, Symbol_Location> &get_locations();
 
-	std::unique_ptr<Pimpl> pimpl;
+	private:
+	struct Data;
+	friend Data;
+	static constexpr Bimpl_Info data_pimpl_info{.size = 8, .nothrow_movable = true, .wasteless = true};
+	Bimpl<Data, data_pimpl_info> bimpl;
 };
+
+extern template struct Bimpl<Libtooling::Data, Libtooling::data_pimpl_info>;
 
 template <>
 struct std::formatter<Libtooling::Location, char> {

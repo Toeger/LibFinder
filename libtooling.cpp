@@ -5,15 +5,14 @@
 #include <clang/Tooling/Tooling.h>
 #include <llvm/Support/CommandLine.h>
 
-struct Libtooling::Pimpl {
+struct Libtooling::Data {
 	std::unique_ptr<clang::tooling::CompilationDatabase> db;
 };
 
-Libtooling::Libtooling(const std::filesystem::path &source_directory, const std::filesystem::path &compile_commands_json)
-	: pimpl{std::make_unique<Libtooling::Pimpl>()} {
+Libtooling::Libtooling(const std::filesystem::path &source_directory, const std::filesystem::path &compile_commands_json) {
 	std::string error;
-	pimpl->db = clang::tooling::CompilationDatabase::loadFromDirectory(source_directory.string(), error);
-	if (not pimpl->db) {
+	bimpl->db = clang::tooling::CompilationDatabase::loadFromDirectory(source_directory.string(), error);
+	if (not bimpl->db) {
 		//TODO: Use alternative methods, like generating a compile_commands.json via cmake or bear
 		//TODO: See if there is a build directory nearby with a compile_commands.json
 		throw Failed_Loading_Project_Exception{""};
@@ -25,7 +24,7 @@ Libtooling::Libtooling(const std::filesystem::path &source_directory, const std:
 	//	return 1;
 	//}
 	//CommonOptionsParser& OptionsParser = ExpectedParser.get();
-	clang::tooling::ClangTool tool(*pimpl->db, pimpl->db->getAllFiles());
+	clang::tooling::ClangTool tool(*bimpl->db, bimpl->db->getAllFiles());
 	switch (tool.run(clang::tooling::newFrontendActionFactory<clang::SyntaxOnlyAction>().get())) {
 		case 0: //success
 			break;
@@ -41,14 +40,12 @@ Libtooling::Libtooling(const std::filesystem::path &source_directory, const std:
 	//clang::ASTDeclListAction a;
 }
 
-Libtooling::Libtooling(Libtooling &&) = default;
-
-Libtooling &Libtooling::operator=(Libtooling &&) = default;
-
-Libtooling::~Libtooling() = default;
-
 std::map<std::string /*mangled_name*/, Libtooling::Symbol_Location> &Libtooling::get_locations() {
 	//TODO
 	static std::map<std::string /*mangled_name*/, Libtooling::Symbol_Location> locations;
 	return locations;
 }
+
+#include "bimpl.impl"
+
+template struct Bimpl<Libtooling::Data, Libtooling::data_pimpl_info>;
