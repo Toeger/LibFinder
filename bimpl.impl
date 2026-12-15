@@ -7,29 +7,29 @@
 #include <utility>
 
 #define TEMPLATE template <class Impl, Bimpl_Info pimpl_info, class... Impl_Params>
-#define PIMPL Bimpl<Impl, pimpl_info, Impl_Params...>
+#define BIMPL Bimpl<Impl, pimpl_info, Impl_Params...>
 
 TEMPLATE
-PIMPL::Bimpl(Impl_Params... params) {
+BIMPL::Bimpl(Impl_Params... params) {
 	new (&_) Impl(std::forward<decltype(params)>(params)...);
 }
 
 TEMPLATE
-PIMPL::Bimpl(const Bimpl &pimpl) noexcept
+BIMPL::Bimpl(const Bimpl &pimpl) noexcept
 	requires(pimpl_info.nothrow_copyable)
 {
 	new (&_) Impl(pimpl);
 }
 
 TEMPLATE
-PIMPL::Bimpl(const Impl &impl) noexcept
+BIMPL::Bimpl(const Impl &impl) noexcept
 	requires(pimpl_info.nothrow_copyable)
 {
 	new (&_) Impl(impl);
 }
 
 TEMPLATE
-PIMPL &PIMPL::operator=(const Bimpl &pimpl) noexcept
+BIMPL &BIMPL::operator=(const Bimpl &pimpl) noexcept
 	requires(pimpl_info.nothrow_copyable)
 {
 	+*this = pimpl;
@@ -37,7 +37,7 @@ PIMPL &PIMPL::operator=(const Bimpl &pimpl) noexcept
 }
 
 TEMPLATE
-PIMPL &PIMPL::operator=(const Impl &impl) noexcept
+BIMPL &BIMPL::operator=(const Impl &impl) noexcept
 	requires(pimpl_info.nothrow_copyable)
 {
 	+*this = impl;
@@ -45,21 +45,21 @@ PIMPL &PIMPL::operator=(const Impl &impl) noexcept
 }
 
 TEMPLATE
-PIMPL::Bimpl(Bimpl &&other) noexcept
+BIMPL::Bimpl(Bimpl &&other) noexcept
 	requires(pimpl_info.nothrow_movable or pimpl_info.nothrow_copyable)
 {
 	new (&_) Impl(+std::move(other));
 }
 
 TEMPLATE
-PIMPL::Bimpl(Impl &&impl) noexcept
+BIMPL::Bimpl(Impl &&impl) noexcept
 	requires(pimpl_info.nothrow_movable or pimpl_info.nothrow_copyable)
 {
 	new (&_) Impl(std::move(impl));
 }
 
 TEMPLATE
-PIMPL &PIMPL::operator=(Bimpl &&other) noexcept
+BIMPL &BIMPL::operator=(Bimpl &&other) noexcept
 	requires(pimpl_info.nothrow_movable or pimpl_info.nothrow_copyable)
 {
 	+*this = +std::move(other);
@@ -67,7 +67,7 @@ PIMPL &PIMPL::operator=(Bimpl &&other) noexcept
 }
 
 TEMPLATE
-PIMPL &PIMPL::operator=(Impl &&impl) noexcept
+BIMPL &BIMPL::operator=(Impl &&impl) noexcept
 	requires(pimpl_info.nothrow_movable or pimpl_info.nothrow_copyable)
 {
 	+*this = std::move(impl);
@@ -75,21 +75,21 @@ PIMPL &PIMPL::operator=(Impl &&impl) noexcept
 }
 
 TEMPLATE
-PIMPL::Bimpl(const Bimpl &pimpl)
+BIMPL::Bimpl(const Bimpl &pimpl)
 	requires(pimpl_info.throw_copyable)
 {
 	new (&_) Impl(pimpl);
 }
 
 TEMPLATE
-PIMPL::Bimpl(const Impl &impl)
+BIMPL::Bimpl(const Impl &impl)
 	requires(pimpl_info.throw_copyable)
 {
 	new (&_) Impl(impl);
 }
 
 TEMPLATE
-PIMPL &PIMPL::operator=(const Bimpl &pimpl)
+BIMPL &BIMPL::operator=(const Bimpl &pimpl)
 	requires(pimpl_info.throw_copyable)
 {
 	+*this = pimpl;
@@ -97,7 +97,7 @@ PIMPL &PIMPL::operator=(const Bimpl &pimpl)
 }
 
 TEMPLATE
-PIMPL &PIMPL::operator=(const Impl &impl)
+BIMPL &BIMPL::operator=(const Impl &impl)
 	requires(pimpl_info.throw_copyable)
 {
 	+*this = impl;
@@ -105,21 +105,21 @@ PIMPL &PIMPL::operator=(const Impl &impl)
 }
 
 TEMPLATE
-PIMPL::Bimpl(Bimpl &&other)
+BIMPL::Bimpl(Bimpl &&other)
 	requires(pimpl_info.throw_movable or pimpl_info.throw_copyable)
 {
 	new (&_) Impl(+std::move(other));
 }
 
 TEMPLATE
-PIMPL::Bimpl(Impl &&impl)
+BIMPL::Bimpl(Impl &&impl)
 	requires(pimpl_info.throw_movable or pimpl_info.throw_copyable)
 {
 	new (&_) Impl(std::move(impl));
 }
 
 TEMPLATE
-PIMPL &PIMPL::operator=(Bimpl &&other)
+BIMPL &BIMPL::operator=(Bimpl &&other)
 	requires(pimpl_info.throw_movable or pimpl_info.throw_copyable)
 {
 	+*this = +std::move(other);
@@ -127,7 +127,7 @@ PIMPL &PIMPL::operator=(Bimpl &&other)
 }
 
 TEMPLATE
-PIMPL &PIMPL::operator=(Impl &&impl)
+BIMPL &BIMPL::operator=(Impl &&impl)
 	requires(pimpl_info.throw_movable or pimpl_info.throw_copyable)
 {
 	+*this = std::move(impl);
@@ -135,7 +135,7 @@ PIMPL &PIMPL::operator=(Impl &&impl)
 }
 
 TEMPLATE
-PIMPL::~Bimpl() {
+BIMPL::~Bimpl() {
 	static_assert(pimpl_info.size >= sizeof(Impl),
 				  CTS{} + "Insufficient buffer size " + pimpl_info.size + " for type " + type_name<Impl> + " of size " + sizeof(Impl));
 	static_assert(pimpl_info.alignment >= alignof(Impl),
@@ -164,31 +164,41 @@ PIMPL::~Bimpl() {
 }
 
 TEMPLATE
-PIMPL::operator Impl &() & {
+BIMPL::operator Impl &() & {
 	return +*this;
 }
 
 TEMPLATE
-PIMPL::operator Impl &&() && {
+BIMPL::operator Impl &&() && {
 	return +std::move(*this);
 }
 
 TEMPLATE
-PIMPL::operator const Impl &() const {
+BIMPL::operator const Impl &() const {
 	return +*this;
 }
 
 TEMPLATE
-Impl &PIMPL::operator+() & {
+Impl &BIMPL::operator+() & {
 	return reinterpret_cast<Impl &>(_);
 }
 TEMPLATE
-Impl &&PIMPL::operator+() && {
+Impl &&BIMPL::operator+() && {
 	return reinterpret_cast<Impl &&>(_);
 }
 TEMPLATE
-const Impl &PIMPL::operator+() const {
+const Impl &BIMPL::operator+() const {
 	return reinterpret_cast<const Impl &>(_);
+}
+
+TEMPLATE
+Impl *BIMPL::operator->() {
+	return &(+*this);
+}
+
+TEMPLATE
+const Impl *BIMPL::operator->() const {
+	return &(+*this);
 }
 
 #undef TEMPLATE

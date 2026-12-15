@@ -56,6 +56,8 @@ struct Bimpl {
 	Impl &operator+() &;
 	Impl &&operator+() &&;
 	const Impl &operator+() const;
+	Impl *operator->();
+	const Impl *operator->() const;
 
 	private:
 	alignas(pimpl_info.alignment) char _[pimpl_info.size];
